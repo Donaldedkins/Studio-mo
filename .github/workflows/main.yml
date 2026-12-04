@@ -1,4 +1,4 @@
-name: Build Studio APK
+name: Build Anora 3D APK
 on: [push, workflow_dispatch]
 permissions:
   contents: write
@@ -14,25 +14,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      # Reuse one test signing key between builds so updates install over the old app.
-      # It is kept in the Actions cache, not in the (public) repository.
       - uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
-          key: studio-debug-key-v1
+          key: anora-3d-debug-key-v1
       - name: Create the test key if there is none yet
         run: |
           mkdir -p ~/.android
           [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore \
             -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
-            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            -validity 10000 -dname "CN=Anora 3D,O=Anora,C=UG"
       - run: gradle :app:assembleDebug --stacktrace
-      - name: Publish the APK on the Releases page
+      - name: Publish Anora 3D APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n "s/.*versionName '0\.\([0-9]*\)'.*/\1/p" app/build.gradle)
-          name=$(printf 'Studio-%02d' "$version")
-          cp app/build/outputs/apk/debug/app-debug.apk "$name.apk"
-          gh release create "$name-build$GITHUB_RUN_NUMBER" "$name.apk" --target "$GITHUB_SHA" \
-            --title "$name (build $GITHUB_RUN_NUMBER)" --notes "Tap $name.apk below to download and install." --latest
+          cp app/build/outputs/apk/debug/app-debug.apk Anora-3D.apk
+          gh release create "anora-3d-build$GITHUB_RUN_NUMBER" Anora-3D.apk --target "$GITHUB_SHA" \
+            --title "Anora 3D Android build $GITHUB_RUN_NUMBER" --notes "Installable Anora 3D Android APK." --latest

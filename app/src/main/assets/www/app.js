@@ -925,7 +925,7 @@ const basePages = {
     button('Shadow catcher PNG', () => exportImage(true));
     button('PNG sequence (zip)', exportSequence);
     button('Model (GLB)', exportGLB);
-    note('PNG sequence is limited to 240 frames. GLB does not include keyframes made in this app. Projects cannot be saved yet.');
+    note('Save project stores editable primitive meshes and scene transforms in an Anora project file. Imported models and video assets should also be exported separately as GLB or source media.');
   },
 };
 const pages = {
@@ -1051,6 +1051,7 @@ function projectSnapshot() {
 }
 async function saveAnoraProject(download=true) {
   const data=projectSnapshot();
+  const skipped=objects.filter(o=>o.kind!=='prim' || !o.mesh).length;
   const json=JSON.stringify(data);
   try {
     const items=readProjects().filter(p=>p.name!==data.name);
@@ -1060,6 +1061,7 @@ async function saveAnoraProject(download=true) {
   if (download) await saveBlob(new Blob([json],{type:'application/json'}),(data.name||'Anora-Project').replace(/[^a-z0-9_-]/gi,'_')+'.anora.json');
   else say('Project saved on this device');
   renderRecentProjects();
+  if(skipped) say('Saved editable meshes. '+skipped+' imported/media object(s) are not embedded; export those separately.');
 }
 function restoreProject(data) {
   if (!data || data.format!=='anora-project' || !Array.isArray(data.objects)) throw new Error('This is not a valid Anora project file');
@@ -1094,6 +1096,7 @@ function renderRecentProjects() {
   }
 }
 function newAnoraProject() {
+  state.projectName = (window.prompt('Name your Anora project', 'Untitled Project') || 'Untitled Project').trim();
   for(const o of [...objects]) detach(o);
   history.done.length=0;history.undone.length=0;
   state.projectName='Untitled Project';state.selected=null;

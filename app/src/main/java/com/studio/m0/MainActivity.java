@@ -149,7 +149,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         new AlertDialog.Builder(this)
-                .setMessage("Close Studio? The scene is not saved.")
+                .setMessage("Close Anora 3D? The scene is not saved.")
                 .setPositiveButton("Close", (d, w) -> finish())
                 .setNegativeButton("Stay", null)
                 .show();

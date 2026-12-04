@@ -148,11 +148,15 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        new AlertDialog.Builder(this)
-                .setMessage("Close Anora 3D? The scene is not saved.")
-                .setPositiveButton("Close", (d, w) -> finish())
-                .setNegativeButton("Stay", null)
-                .show();
+        web.evaluateJavascript("(function(){return window.anoraHandleBack ? window.anoraHandleBack() : false})()", value -> {
+            if (!"true".equals(value)) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage("Close Anora 3D?")
+                        .setPositiveButton("Close", (d, w) -> finish())
+                        .setNegativeButton("Stay", null)
+                        .show();
+            }
+        });
     }
 
     @Override protected void onPause() { super.onPause(); web.onPause(); }

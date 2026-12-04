@@ -1,0 +1,1002 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { zipSync } from 'three/addons/libs/fflate.module.js';
+import * as M from './mesh.js';
+import { createEditor } from './editor.js';
+import { tracks, setKey, evaluate, EASE } from './anim.js';
+
+const $ = id => document.getElementById(id);
+const deg = THREE.MathUtils.degToRad;
+
+// ---------- renderer and scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+$('view').append(renderer.domElement);
+
+const scene = new THREE.Scene();
+const greyBg = new THREE.Color(0x2a2d33);
+scene.background = greyBg;
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 200);
+camera.position.set(3, 2.4, 5);
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.target.set(0, 0.8, 0);
+
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 30 });
+sun.shadow.bias = -0.0003;
+sun.shadow.normalBias = 0.02;
+sun.shadow.radius = 3;
+scene.add(sun);
+
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.9 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2), groundMat);
+ground.receiveShadow = true;
+scene.add(ground);
+
+const gizmo = new TransformControls(camera, renderer.domElement);
+const gizmoHelper = gizmo.getHelper();
+scene.add(gizmoHelper);
+gizmo.addEventListener('dragging-changed', e => orbit.enabled = !e.value);
+const light = { az: -50, el: 45, power: 2, warmth: 0.3, soft: 3 };
+const cam = { focal: 35, iso: 100, shutter: 60, f: 2.8, dof: false, focus: 5 };
+const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
+const time = { t: 0, fps: 24, frames: 120, playing: false };
+const state = { tab: 'Scene', selected: null, preview: true };
+const objects = [];
+const ownerOf = new WeakMap();
+let nextId = 1;
+
+// ---------- helpers ----------
+let msgTimer;
+function say(text) {
+  const e = $('msg');
+  e.textContent = text;
+  e.style.display = 'block';
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => e.style.display = 'none', 4000);
+}
+function ask(text, choices) {
+  return new Promise(done => {
+    const box = $('dialog').firstElementChild;
+    box.textContent = text;
+    box.append(document.createElement('br'));
+    for (const c of choices) {
+      const b = document.createElement('button');
+      b.textContent = c;
+      b.onclick = () => { $('dialog').style.display = 'none'; done(c); };
+      box.append(b);
+    }
+    $('dialog').style.display = 'flex';
+  });
+}
+function pickFiles(multiple, handler) {
+  const input = $('file');
+  input.multiple = multiple;
+  input.value = '';
+  input.onchange = async () => {
+    if (!input.files.length) return;
+    try { await handler([...input.files]); }
+    catch (e) { console.error(e); say('Could not load: ' + e.message); }
+  };
+  input.click();
+}
+const ext = f => f.name.split('.').pop().toLowerCase();
+
+async function saveBlob(blob, name) {
+  if (!window.AndroidSaver) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    return;
+  }
+  AndroidSaver.begin();
+  for (let i = 0; i < blob.size; i += 384 * 1024) {
+    const url = await new Promise(r => {
+      const reader = new FileReader();
+      reader.onload = () => r(reader.result);
+      reader.readAsDataURL(blob.slice(i, i + 384 * 1024));
+    });
+    AndroidSaver.chunk(url.slice(url.indexOf(',') + 1));
+  }
+  AndroidSaver.finish(name, blob.type || 'application/octet-stream');
+}
+
+// ---------- undo / redo ----------
+const history = {
+  done: [], undone: [],
+  push(undo, redo) { this.done.push({ undo, redo }); if (this.done.length > 60) this.done.shift(); this.undone.length = 0; },
+};
+function undo() {
+  if (editor.op) return editor.cancel();
+  const step = history.done.pop();
+  if (!step) return say('Nothing to undo');
+  step.undo();
+  history.undone.push(step);
+  ui();
+}
+function redo() {
+  if (editor.op) return say('Finish the current tool first');
+  const step = history.undone.pop();
+  if (!step) return say('Nothing to redo');
+  step.redo();
+  history.done.push(step);
+  ui();
+}
+
+// ---------- objects ----------
+function attach(o) {
+  objects.push(o);
+  scene.add(o.root);
+  select(o);
+}
+function detach(o) {
+  if (state.selected === o) select(null);
+  o.root.removeFromParent();
+  o.video?.pause();
+  o.root.traverse(c => c.geometry?.dispose());
+  objects.splice(objects.indexOf(o), 1);
+  ui();
+}
+function add(root, kind, name) {
+  const o = { id: nextId++, root, kind, name: name + ' ' + (nextId - 1), mixer: null, clips: [], clip: 0, mesh: null, video: null };
+  root.traverse(c => { if (c.isMesh && kind !== 'media') { c.castShadow = c.receiveShadow = true; } ownerOf.set(c, o); });
+  attach(o);
+  history.push(() => detach(o), () => attach(o));
+  return o;
+}
+function newMaterial() { return new THREE.MeshPhysicalMaterial({ color: 0xc8c8c8, roughness: 0.35, metalness: 0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }); }
+const restHeight = { Cube: 0.6, Sphere: 0.8, Cylinder: 0.7, Cone: 0.7, Prism: 0.7, Torus: 0.25, Plane: 0.01 };
+function shape(data, material) {
+  const { geometry, faceOfTri } = M.toGeometry(data);
+  return { mesh: new THREE.Mesh(geometry, material), faceOfTri };
+}
+function primitive(type) {
+  const data = M.primitive(type);
+  const { mesh, faceOfTri } = shape(data, newMaterial());
+  if (type === 'Plane') mesh.material.side = THREE.DoubleSide;
+  mesh.position.y = restHeight[type];
+  const o = add(mesh, 'prim', type);
+  Object.assign(o, { mesh: data, faceOfTri });
+  ui();
+  return o;
+}
+function select(o) {
+  editor.exit();
+  state.selected = o;
+  gizmo.detach();
+  if (o) gizmo.attach(o.root);
+  ui();
+}
+function remove(o) {
+  const saved = tracks[o.id];
+  const out = () => { detach(o); delete tracks[o.id]; };
+  const back = () => { if (saved) tracks[o.id] = saved; attach(o); };
+  out();
+  history.push(back, out);
+}
+function duplicate(o) {
+  if (o.kind !== 'prim') return say('Duplicate works on shapes only');
+  const data = M.clone(o.mesh);
+  const { mesh, faceOfTri } = shape(data, o.root.material.clone());
+  mesh.position.copy(o.root.position).x += 0.8;
+  mesh.quaternion.copy(o.root.quaternion);
+  mesh.scale.copy(o.root.scale);
+  Object.assign(add(mesh, 'prim', 'Copy'), { mesh: data, faceOfTri });
+  ui();
+}
+
+// Material tab: show the selected shape's material on a ball.
+let ball = null;
+function clearPreview() {
+  if (!ball) return;
+  ball.mesh.geometry.dispose();
+  ball.mesh.removeFromParent();
+  ball.o.root.visible = true;
+  ball = null;
+}
+function syncPreview() {
+  clearPreview();
+  const o = state.selected;
+  if (state.tab !== 'Material' || !state.preview || o?.kind !== 'prim' || !o.root.visible) {
+    if (o && !editor.o && !gizmo.object) gizmo.attach(o.root);
+    return;
+  }
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.8, 48, 32), o.root.material);
+  mesh.position.set(o.root.position.x, Math.max(o.root.position.y, 0.8), o.root.position.z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh);
+  o.root.visible = false;
+  gizmo.detach();
+  ball = { mesh, o };
+}
+
+// ---------- import ----------
+async function importModel(files) {
+  const main = files.find(f => ['glb', 'gltf', 'fbx', 'obj'].includes(ext(f)));
+  if (!main) throw new Error('Pick a .glb, .gltf, .fbx or .obj file');
+  say('Loading ' + main.name + '…');
+  const urls = new Map(files.map(f => [f.name.toLowerCase(), URL.createObjectURL(f)]));
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(u => {
+    if (u.startsWith('data:')) return u;
+    const base = decodeURIComponent(u).split(/[\\/]/).pop().toLowerCase();
+    return urls.get(base) || u;
+  });
+  const url = urls.get(main.name.toLowerCase());
+  let model, clips = [];
+  const type = ext(main);
+  if (type === 'glb' || type === 'gltf') {
+    const g = await new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+    model = g.scene;
+    clips = g.animations;
+  } else if (type === 'fbx') {
+    model = await new FBXLoader(manager).loadAsync(url);
+    clips = model.animations;
+  } else {
+    const loader = new OBJLoader(manager);
+    const mtl = files.find(f => ext(f) === 'mtl');
+    if (mtl) {
+      const materials = await new MTLLoader(manager).loadAsync(urls.get(mtl.name.toLowerCase()));
+      materials.preload();
+      loader.setMaterials(materials);
+    }
+    model = await loader.loadAsync(url);
+    if (!mtl) model.traverse(c => { if (c.isMesh) c.material = newMaterial(); });
+  }
+  if (clips.length) {
+    const choice = await ask(`This file has ${clips.length} animation(s).`, ['With animation', 'Without animation']);
+    if (choice !== 'With animation') clips = [];
+  } else say('No animation found in this file');
+
+  // Fit to about 2 units and stand it on the ground.
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+  const s = 2 / (Math.max(size.x, size.y, size.z) || 1);
+  const fit = new THREE.Group(), root = new THREE.Group();
+  fit.scale.setScalar(s);
+  fit.position.set(-centre.x * s, -box.min.y * s, -centre.z * s);
+  fit.add(model);
+  root.add(fit);
+  const o = add(root, 'model', main.name.replace(/\.\w+$/, ''));
+  if (clips.length) {
+    o.clips = clips;
+    o.mixer = new THREE.AnimationMixer(model);
+    o.mixer.clipAction(clips[0]).play();
+    time.frames = Math.max(time.frames, Math.ceil(clips[0].duration * time.fps));
+  }
+  model.traverse(c => { if (c.isSkinnedMesh) c.frustumCulled = false; });
+  applyTime();
+  ui();
+}
+
+function mediaPlane(texture, w, h, name) {
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const height = 1.8, width = height * w / h;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({
+    map: texture, side: THREE.DoubleSide, transparent: true, alphaTest: 0.01, toneMapped: false }));
+  mesh.position.y = height / 2;
+  return add(mesh, 'media', name);
+}
+async function importImage([file]) {
+  const url = URL.createObjectURL(file);
+  const t = await new THREE.TextureLoader().loadAsync(url);
+  mediaPlane(t, t.image.width, t.image.height, 'Image').url = url;
+}
+async function importVideo([file]) {
+  const video = document.createElement('video');
+  const url = URL.createObjectURL(file);
+  Object.assign(video, { src: url, muted: true, loop: true, playsInline: true, preload: 'auto' });
+  await new Promise((ok, fail) => {
+    video.onloadeddata = ok;
+    video.onerror = () => fail(new Error('This video format is not supported'));
+    video.load();
+  });
+  const o = mediaPlane(new THREE.VideoTexture(video), video.videoWidth, video.videoHeight, 'Video');
+  o.video = video;
+  o.url = url;
+  if (isFinite(video.duration)) time.frames = Math.max(time.frames, Math.min(1800, Math.ceil(video.duration * time.fps)));
+  applyTime();
+  ui();
+}
+
+// ---------- modeling ----------
+const editable = o => o && o.kind === 'prim';
+function rebuild(o) {
+  const { geometry, faceOfTri } = M.toGeometry(o.mesh);
+  o.root.geometry.dispose();
+  o.root.geometry = geometry;
+  o.faceOfTri = faceOfTri;
+}
+const editor = createEditor({ camera, canvas: renderer.domElement, gizmo, say, rebuild, history, ui: () => ui() });
+function booleanWith(otherId, op) {
+  const o = state.selected, other = objects.find(x => x.id === otherId);
+  if (!editable(o) || !editable(other)) return say('Pick a second shape');
+  if (editor.op) return say('Finish the current tool first');
+  const before = M.clone(o.mesh), wasVisible = other.root.visible, t = performance.now();
+  let result;
+  try {
+    o.root.updateMatrixWorld();
+    other.root.updateMatrixWorld();
+    const matrix = o.root.matrixWorld.clone().invert().multiply(other.root.matrixWorld);
+    result = M.boolean(o.mesh, other.mesh, matrix, op);
+  } catch (e) { return say(e.message); }
+  const set = (data, visible) => () => { o.mesh = M.clone(data); rebuild(o); other.root.visible = visible; if (editor.o === o) editor.reset(); };
+  set(result, false)();
+  history.push(set(before, wasVisible), set(result, false));
+  say(`Done in ${Math.round(performance.now() - t)} ms. ${other.name} is now hidden.`);
+  ui();
+}
+
+// Undo for moving whole objects.
+let moved = null;
+gizmo.addEventListener('dragging-changed', e => {
+  const o = state.selected;
+  if (!o || gizmo.object !== o.root) return;
+  const grab = () => [o.root.position.clone(), o.root.quaternion.clone(), o.root.scale.clone()];
+  if (e.value) moved = grab();
+  else if (moved) {
+    const set = v => () => { o.root.position.copy(v[0]); o.root.quaternion.copy(v[1]); o.root.scale.copy(v[2]); };
+    history.push(set(moved), set(grab()));
+    moved = null;
+  }
+});
+
+// Tap to select (drags are left to orbit). Double tap on empty space hides the buttons.
+let down = null, emptyTap = 0;
+renderer.domElement.addEventListener('pointerdown', e => down = e.isPrimary ? [e.clientX, e.clientY, gizmo.axis] : null);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || down[2] || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+  const hit = ray.intersectObjects(objects.filter(o => o.root.visible).map(o => o.root), true)[0];
+  if (!hit) {
+    if (e.timeStamp - emptyTap < 350) { document.body.classList.toggle('clean'); emptyTap = 0; }
+    else emptyTap = e.timeStamp;
+  }
+  if (editor.o) return editor.tap([e.clientX, e.clientY], hit && ownerOf.get(hit.object) === editor.o ? hit : null);
+  if (!hit) return;
+  const o = ownerOf.get(hit.object);
+  if (!o) return;
+  if (state.tab === 'Camera') { cam.focus = hit.distance; ui(); say('Focus set'); return; }
+  if (o !== state.selected) select(o);
+});
+
+// ---------- materials and environment ----------
+const hdr = {};
+const pmrem = new THREE.PMREMGenerator(renderer);
+function useEnvironment(texture) {
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  env.texture = texture;
+  scene.environment = texture;
+  applyEnvironment();
+}
+function applyEnvironment() {
+  scene.environmentIntensity = env.intensity;
+  scene.environmentRotation.y = scene.backgroundRotation.y = deg(env.rotation);
+  scene.background = env.show && env.texture ? env.texture : greyBg;
+  scene.backgroundIntensity = env.show ? env.intensity : 1;
+}
+async function builtinEnvironment(name) {
+  env.name = name;
+  hdr[name] ||= await new HDRLoader().loadAsync('./hdri/' + name + '.hdr');
+  useEnvironment(hdr[name]);
+}
+async function customEnvironment([file]) {
+  const url = URL.createObjectURL(file), type = ext(file);
+  const loader = type === 'hdr' ? new HDRLoader() : type === 'exr' ? new EXRLoader() : new THREE.TextureLoader();
+  const t = await loader.loadAsync(url);
+  URL.revokeObjectURL(url);
+  if (type !== 'hdr' && type !== 'exr') t.colorSpace = THREE.SRGBColorSpace;
+  env.name = 'custom';
+  useEnvironment(t);
+  ui();
+}
+function materialsOf(o) {
+  const out = new Set();
+  o?.root.traverse(c => { if (c.isMesh && !c.userData.helper) [].concat(c.material).forEach(m => out.add(m)); });
+  return [...out];
+}
+function loadMap(slot) {
+  const o = state.selected;
+  if (!o) return say('Select an object first');
+  pickFiles(false, async ([file]) => {
+    const url = URL.createObjectURL(file);
+    const t = await new THREE.TextureLoader().loadAsync(url);
+    URL.revokeObjectURL(url);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if (slot === 'map' || slot === 'emissiveMap') t.colorSpace = THREE.SRGBColorSpace;
+    // glTF models use unflipped textures.
+    if (o.kind === 'model') t.flipY = false;
+    for (const m of materialsOf(o)) {
+      if (!m.isMeshStandardMaterial && !m.isMeshPhongMaterial) continue;
+      m[slot] = t;
+      if (slot === 'roughnessMap') m.roughness = 1;
+      if (slot === 'metalnessMap') m.metalness = 1;
+      if (slot === 'map') m.color.set(0xffffff);
+      if (slot === 'emissiveMap') m.emissive.set(0xffffff);
+      m.needsUpdate = true;
+    }
+    say('Texture applied');
+    ui();
+  });
+}
+// FBX and OBJ files use older materials; upgrade them so the sliders work.
+function upgradeMaterials(o) {
+  o.root.traverse(c => {
+    if (!c.isMesh || c.userData.helper) return;
+    const convert = m => {
+      if (m.isMeshStandardMaterial) return m;
+      const n = new THREE.MeshPhysicalMaterial({ color: m.color, map: m.map, normalMap: m.normalMap,
+        transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, roughness: 0.5 });
+      n.name = m.name;
+      return n;
+    };
+    c.material = Array.isArray(c.material) ? c.material.map(convert) : convert(c.material);
+  });
+}
+
+// ---------- animation ----------
+const channels = {
+  object: ['px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz'],
+  camera: ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'focal', 'focus'],
+  light: ['az', 'el', 'power'],
+};
+const part = { p: 'position', r: 'rotation', s: 'scale' };
+function readChannel(owner, c) {
+  if (owner === 'camera') {
+    if (c === 'focal' || c === 'focus') return cam[c];
+    return (c[0] === 'p' ? camera.position : orbit.target)[c[1]];
+  }
+  if (owner === 'light') return light[c];
+  const o = objects.find(x => x.id === +owner);
+  return o.root[part[c[0]]][c[1]];
+}
+function writeChannel(owner, c, v) {
+  if (owner === 'camera') {
+    if (c === 'focal' || c === 'focus') cam[c] = v;
+    else (c[0] === 'p' ? camera.position : orbit.target)[c[1]] = v;
+  } else if (owner === 'light') light[c] = v;
+  else {
+    const o = objects.find(x => x.id === +owner);
+    if (o) o.root[part[c[0]]][c[1]] = v;
+  }
+}
+let keyTarget = 'object';
+const ownerId = () => keyTarget === 'object' ? state.selected && String(state.selected.id) : keyTarget;
+function addKey() {
+  const owner = ownerId();
+  if (!owner) return say('Select an object, or set Key target to camera or light');
+  for (const c of channels[keyTarget]) setKey(owner, c, time.t, readChannel(owner, c));
+  say('Keyframe added for ' + (keyTarget === 'object' ? state.selected.name : keyTarget));
+  drawGraph();
+}
+function deleteKeyHere() {
+  const set = tracks[ownerId()];
+  if (!set) return;
+  for (const c in set) {
+    set[c] = set[c].filter(k => Math.abs(k.t - time.t) > 0.5 / time.fps);
+    if (!set[c].length) delete set[c];
+  }
+  graph.key = null;
+  drawGraph();
+}
+function applyTime() {
+  for (const owner in tracks) for (const c in tracks[owner]) writeChannel(owner, c, evaluate(tracks[owner][c], time.t));
+  for (const o of objects) {
+    if (o.mixer) {
+      const d = o.clips[o.clip].duration || 1;
+      o.mixer.setTime(time.t > 0 && time.t % d < 1e-6 ? d - 1e-4 : time.t % d);
+    }
+    if (o.video && o.video.duration) {
+      const want = o.video.loop ? time.t % o.video.duration : time.t;
+      if (!time.playing || Math.abs(o.video.currentTime - want) > 0.25) o.video.currentTime = want;
+    }
+  }
+}
+function setPlaying(on) {
+  time.playing = on;
+  $('play').textContent = on ? 'Pause' : 'Play';
+  for (const o of objects) if (o.video) {
+    if (on) o.video.play().catch(() => {});
+    else o.video.pause();
+  }
+  applyTime();
+}
+function setTime(t) {
+  time.t = t;
+  applyTime();
+  syncTimeline();
+  drawGraph();
+}
+function syncTimeline() {
+  $('scrub').max = time.frames;
+  $('scrub').value = Math.round(time.t * time.fps);
+  $('frame').textContent = Math.round(time.t * time.fps) + '/' + time.frames;
+}
+$('play').onclick = () => setPlaying(!time.playing);
+$('scrub').oninput = e => { if (time.playing) setPlaying(false); setTime(e.target.value / time.fps); };
+$('key').onclick = addKey;
+
+// ---------- graph editor ----------
+const graph = { on: false, channel: '', key: null, drag: null, map: null };
+function curve() { return tracks[ownerId()]?.[graph.channel]; }
+function drawGraph() {
+  const c = $('graph');
+  c.style.display = graph.on ? 'block' : 'none';
+  if (!graph.on) return;
+  c.width = c.clientWidth;
+  c.height = c.clientHeight;
+  const g = c.getContext('2d'), list = curve();
+  g.fillStyle = '#9ab';
+  g.font = '12px sans-serif';
+  if (!list) { g.fillText('No keyframes on this channel. Pick another channel or press +Key.', 12, 60); return; }
+  const end = time.frames / time.fps;
+  let lo = Math.min(...list.map(k => k.v)), hi = Math.max(...list.map(k => k.v));
+  const pad = Math.max((hi - lo) * 0.3, 0.5);
+  lo -= pad;
+  hi += pad;
+  const map = graph.drag?.map || { lo, hi, end };
+  map.x = t => 20 + t / map.end * (c.width - 40);
+  map.y = v => c.height - 14 - (v - map.lo) / (map.hi - map.lo) * (c.height - 28);
+  graph.map = map;
+  g.fillText(graph.channel + '   ' + map.lo.toFixed(1) + ' to ' + map.hi.toFixed(1), 12, 14);
+  g.strokeStyle = '#fff6';
+  g.beginPath(); g.moveTo(map.x(time.t), 0); g.lineTo(map.x(time.t), c.height); g.stroke();
+  g.strokeStyle = '#e07b39';
+  g.lineWidth = 2;
+  g.beginPath();
+  for (let i = 0; i <= 300; i++) {
+    const t = i / 300 * map.end, x = map.x(t), y = map.y(evaluate(list, t));
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  }
+  g.stroke();
+  const dot = (p, color, r) => { g.fillStyle = color; g.beginPath(); g.arc(p[0], p[1], r, 0, 7); g.fill(); };
+  for (const h of handles()) {
+    g.strokeStyle = '#6cf';
+    g.beginPath(); g.moveTo(...h.from); g.lineTo(...h.at); g.stroke();
+    dot(h.at, '#6cf', 7);
+  }
+  for (const k of list) dot([map.x(k.t), map.y(k.v)], k === graph.key ? '#fff' : '#e07b39', 7);
+}
+function handles() {
+  const list = curve(), a = graph.key, m = graph.map;
+  if (!list || !a || a.mode !== 'bezier') return [];
+  const b = list[list.indexOf(a) + 1];
+  if (!b) return [];
+  const at = i => [m.x(a.t + (b.t - a.t) * a.h[i]), m.y(a.v + (b.v - a.v) * a.h[i + 1])];
+  return [{ i: 0, at: at(0), from: [m.x(a.t), m.y(a.v)], a, b }, { i: 2, at: at(2), from: [m.x(b.t), m.y(b.v)], a, b }];
+}
+$('graph').addEventListener('pointerdown', e => {
+  const list = curve();
+  if (!list) return;
+  const p = [e.offsetX, e.offsetY], m = graph.map;
+  const near = q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 20;
+  const h = handles().find(h => near(h.at));
+  const k = list.find(k => near([m.x(k.t), m.y(k.v)]));
+  if (h) graph.drag = { h, map: m };
+  else if (k) { graph.key = k; graph.drag = { k, map: m }; }
+  else graph.drag = { scrub: true, map: m };
+  $('graph').setPointerCapture(e.pointerId);
+  moveGraph(e, true);
+});
+function moveGraph(e, first) {
+  const d = graph.drag;
+  if (!d) return;
+  const m = d.map, w = $('graph').width, ht = $('graph').height;
+  const t = Math.max(0, Math.min(m.end, (e.offsetX - 20) / (w - 40) * m.end));
+  const v = m.lo + (ht - 14 - e.offsetY) / (ht - 28) * (m.hi - m.lo);
+  if (d.scrub) return setTime(Math.round(t * time.fps) / time.fps);
+  if (d.k && !first) {
+    const snapped = Math.round(t * time.fps) / time.fps;
+    if (!curve().some(k => k !== d.k && Math.abs(k.t - snapped) < 1e-4)) d.k.t = snapped;
+    d.k.v = v;
+    curve().sort((a, b) => a.t - b.t);
+  }
+  if (d.h) {
+    const { a, b, i } = d.h;
+    a.h[i] = Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t || 1)));
+    if (Math.abs(b.v - a.v) > 1e-5) a.h[i + 1] = (v - a.v) / (b.v - a.v);
+  }
+  applyTime();
+  drawGraph();
+}
+$('graph').addEventListener('pointermove', e => moveGraph(e));
+$('graph').addEventListener('pointerup', () => { graph.drag = null; drawGraph(); });
+
+// ---------- camera, light, rendering ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bokeh = new BokehPass(scene, camera, { focus: 5, aperture: 0.002, maxblur: 0.012 });
+composer.addPass(bokeh);
+composer.addPass(new OutputPass());
+
+function applySettings() {
+  camera.filmGauge = 36;
+  camera.setFocalLength(cam.focal);
+  // Exposure triangle, relative to ISO 100, 1/60 s, f/2.8.
+  renderer.toneMappingExposure = (cam.iso / 100) * (60 / cam.shutter) * (2.8 / cam.f) ** 2;
+  bokeh.uniforms.focus.value = cam.focus;
+  bokeh.uniforms.aperture.value = 0.006 / (cam.f * cam.f) * (cam.focal / 35) * 3;
+  bokeh.uniforms.maxblur.value = 0.015;
+  const a = deg(light.az), e = deg(light.el);
+  sun.position.set(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)).multiplyScalar(12);
+  sun.intensity = light.power;
+  sun.color.setRGB(1, 1 - 0.12 * light.warmth, 1 - 0.5 * light.warmth);
+  sun.shadow.radius = light.soft;
+}
+function renderFrame() {
+  applySettings();
+  if (cam.dof) composer.render(); else renderer.render(scene, camera);
+}
+function resize(w, h, ratio) {
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(ratio);
+  composer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+const screenSize = () => {
+  resize(innerWidth, innerHeight, Math.min(devicePixelRatio, 1.5));
+  renderer.domElement.style.width = '100%';
+  renderer.domElement.style.height = '100%';
+  drawGraph();
+};
+addEventListener('resize', screenSize);
+
+// ---------- export ----------
+let busy = false;
+const canvasBlob = () => new Promise(r => renderer.domElement.toBlob(r, 'image/png'));
+function hideHelpers() {
+  editor.exit();
+  clearPreview();
+  gizmoHelper.visible = false;
+}
+function showHelpers() {
+  gizmoHelper.visible = true;
+  screenSize();
+  ui();
+}
+async function exportImage(catcher) {
+  busy = true;
+  hideHelpers();
+  resize(1920, 1080, 1);
+  const restore = [], bg = scene.background;
+  if (catcher) {
+    // Objects become invisible blockers; only the shadow on the ground is drawn.
+    scene.background = null;
+    renderer.setClearColor(0, 0);
+    ground.material = new THREE.ShadowMaterial({ opacity: 0.6 });
+    for (const o of objects) for (const m of materialsOf(o)) {
+      restore.push([m, m.colorWrite]);
+      m.colorWrite = false;
+    }
+  }
+  applySettings();
+  if (cam.dof && !catcher) composer.render(); else renderer.render(scene, camera);
+  const blob = await canvasBlob();
+  if (catcher) {
+    ground.material = groundMat;
+    scene.background = bg;
+    restore.forEach(([m, v]) => m.colorWrite = v);
+  }
+  showHelpers();
+  busy = false;
+  await saveBlob(blob, catcher ? 'shadow_catcher.png' : 'beauty.png');
+}
+async function exportSequence() {
+  const count = Math.min(time.frames, 240);
+  if (await ask(`Render ${count} frames at 1280×720? This can take several minutes.`, ['Render', 'Cancel']) !== 'Render') return;
+  setPlaying(false);
+  busy = true;
+  hideHelpers();
+  const files = {}, old = time.t;
+  resize(1280, 720, 1);
+  for (let i = 0; i < count; i++) {
+    setTime(i / time.fps);
+    await Promise.all(objects.filter(o => o.video?.seeking).map(o => new Promise(r => {
+      o.video.addEventListener('seeked', r, { once: true });
+      setTimeout(r, 1000);
+    })));
+    objects.forEach(o => { if (o.video) o.root.material.map.needsUpdate = true; });
+    renderFrame();
+    files['frame_' + String(i).padStart(4, '0') + '.png'] = new Uint8Array(await (await canvasBlob()).arrayBuffer());
+    say('Rendering ' + (i + 1) + '/' + count);
+    await new Promise(r => setTimeout(r));
+  }
+  setTime(old);
+  showHelpers();
+  busy = false;
+  await saveBlob(new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), 'frames.zip');
+}
+async function exportGLB() {
+  const list = objects.filter(o => o.kind !== 'media' && o.root.visible);
+  if (!list.length) return say('Nothing to export');
+  editor.exit();
+  clearPreview();
+  const data = await new GLTFExporter().parseAsync(list.map(o => o.root), { binary: true, animations: list.flatMap(o => o.clips) });
+  ui();
+  await saveBlob(new Blob([data], { type: 'model/gltf-binary' }), 'scene.glb');
+}
+
+// ---------- interface ----------
+const panel = $('panel');
+function el(tag, props = {}) {
+  const e = Object.assign(document.createElement(tag), props);
+  panel.append(e);
+  return e;
+}
+const title = text => el('h4', { textContent: text });
+const note = text => el('div', { textContent: text, style: 'color:#9ab;margin:4px 0' });
+const button = (text, fn, on) => el('button', { textContent: text, onclick: fn, className: on ? 'on' : '' });
+const toggle = (text, obj, key, after) => button(text, () => { obj[key] = !obj[key]; after?.(); ui(); }, obj[key]);
+function slider(text, obj, key, min, max, step, after) {
+  const label = el('label', { textContent: text });
+  const value = document.createElement('span');
+  const input = document.createElement('input');
+  Object.assign(input, { type: 'range', min, max, step });
+  input.value = obj[key];
+  const show = () => value.textContent = +(+obj[key]).toFixed(2);
+  input.oninput = () => { obj[key] = +input.value; show(); after?.(); };
+  show();
+  label.append(value, input);
+}
+function choose(options, current, fn) {
+  const s = el('select');
+  for (const [value, text] of options) s.add(new Option(text, value));
+  s.value = current;
+  s.onchange = () => fn(s.value);
+  return s;
+}
+
+let booleanTarget = 0;
+const pages = {
+  Scene() {
+    title('Add');
+    for (const t of ['Cube', 'Sphere', 'Cylinder', 'Cone', 'Torus', 'Prism', 'Plane']) button(t, () => primitive(t));
+    button('3D file…', () => pickFiles(true, importModel));
+    button('Image plane…', () => pickFiles(false, importImage));
+    button('Video plane…', () => pickFiles(false, importVideo));
+    note('For .gltf or .obj, select the model together with its .bin, .mtl and textures.');
+    title('Objects');
+    for (const o of objects) button(o.name + (o.root.visible ? '' : ' (hidden)'), () => select(o), o === state.selected);
+    const o = state.selected;
+    if (!o) return;
+    title('Selected');
+    button('Show / hide', () => {
+      o.root.visible = !o.root.visible;
+      if (o.root.visible) gizmo.attach(o.root); else gizmo.detach();
+      ui();
+    });
+    button('Duplicate', () => duplicate(o));
+    button('Delete', () => remove(o));
+    if (o.clips.length) {
+      title('Imported animation');
+      choose(o.clips.map((c, i) => [i, c.name || 'Clip ' + (i + 1)]), o.clip, v => {
+        o.clip = +v;
+        o.mixer.stopAllAction();
+        o.mixer.clipAction(o.clips[o.clip]).play();
+        time.frames = Math.max(time.frames, Math.ceil(o.clips[o.clip].duration * time.fps));
+        setTime(0);
+      });
+    }
+    if (o.video) toggle('Loop video', o.video, 'loop');
+  },
+  Model() {
+    const o = state.selected;
+    if (!editable(o)) return note('Select a shape added from the Scene tab.');
+    if (!o.root.visible) return note('Show this object first (Scene tab).');
+    editor.enter(o);
+    title('Select');
+    for (const [text, mode] of [['Point', 'vertex'], ['Edge', 'edge'], ['Face', 'face']])
+      button(text, () => { editor.setMode(mode); ui(); }, editor.mode === mode);
+    button('All', editor.all);
+    button('None', editor.none);
+    button('Grow', editor.grow);
+    button('Edge loop', editor.loopSelect);
+    note('Tap to add or remove. Move, turn or size the selection with T R S. On a face, the blue arrow pulls straight out.');
+    title('Tools');
+    button('Extrude', editor.extrude);
+    button('Inset', editor.inset);
+    button('Bevel', editor.bevel);
+    button('Loop cut', editor.loopCut);
+    button('Slice', editor.slice);
+    button('Subdivide', () => { const f = editor.faces(); if (!f.size) return say('Select faces first'); editor.run(m => { editor.mode = 'face'; return M.subdivide(m, f); }); ui(); });
+    button('Merge', () => { const v = editor.verts(); editor.run(m => M.merge(m, v)); });
+    button('Delete faces', () => { const f = editor.faces(); if (!f.size) return say('Select faces first'); editor.run(m => M.deleteFaces(m, f)); });
+    title('Boolean');
+    const others = objects.filter(x => x !== o && editable(x));
+    if (!others.length) return note('Add a second shape (Scene tab), overlap it, then select this one again.');
+    if (!others.some(x => x.id === booleanTarget)) booleanTarget = others[others.length - 1].id;
+    choose(others.map(x => [x.id, x.name]), booleanTarget, v => booleanTarget = +v);
+    for (const [text, op] of [['Subtract', 'subtract'], ['Union', 'union'], ['Intersect', 'intersect']])
+      button(text, () => booleanWith(booleanTarget, op));
+  },
+  Material() {
+    title('Environment (HDRI)');
+    choose([['studio', 'Studio'], ['sunset', 'Sunset'], ['outdoor', 'Quarry daylight'], ...(env.name === 'custom' ? [['custom', 'Custom']] : [])],
+      env.name, v => { if (v !== 'custom') builtinEnvironment(v); });
+    button('Load HDRI…', () => pickFiles(false, customEnvironment));
+    toggle('Show as background', env, 'show', applyEnvironment);
+    slider('Strength', env, 'intensity', 0, 3, 0.05, applyEnvironment);
+    slider('Rotation', env, 'rotation', -180, 180, 1, applyEnvironment);
+    const o = state.selected;
+    if (!o || o.kind === 'media') return note('Select a shape or model to edit its material.');
+    if (o.kind === 'prim') toggle('Preview on a ball', state, 'preview');
+    upgradeMaterials(o);
+    const mats = materialsOf(o), m = mats[0];
+    if (!m) return;
+    const all = fn => () => mats.forEach(x => { fn(x); x.needsUpdate = true; });
+    title('Material');
+    const hsl = m.color.getHSL({}, THREE.SRGBColorSpace);
+    const tint = () => mats.forEach(x => x.color.setHSL(hsl.h, hsl.s, hsl.l, THREE.SRGBColorSpace));
+    slider('Colour hue', hsl, 'h', 0, 1, 0.01, tint);
+    slider('Colour saturation', hsl, 's', 0, 1, 0.01, tint);
+    slider('Colour lightness', hsl, 'l', 0, 1, 0.01, tint);
+    const v = { rough: m.roughness, metal: m.metalness, spec: m.specularIntensity ?? 1, normal: m.normalScale?.x ?? 1, glow: m.emissiveIntensity, repeat: m.map?.repeat.x ?? 1 };
+    slider('Roughness', v, 'rough', 0, 1, 0.01, all(x => x.roughness = v.rough));
+    slider('Metallic', v, 'metal', 0, 1, 0.01, all(x => x.metalness = v.metal));
+    slider('Specular', v, 'spec', 0, 1, 0.01, all(x => { if ('specularIntensity' in x) x.specularIntensity = v.spec; }));
+    slider('Normal strength', v, 'normal', 0, 3, 0.05, all(x => x.normalScale.set(v.normal, v.normal)));
+    slider('Texture tiling', v, 'repeat', 0.5, 8, 0.5, all(x => {
+      for (const s of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) x[s]?.repeat.set(v.repeat, v.repeat);
+    }));
+    title('Textures');
+    for (const [text, slot] of [['Colour', 'map'], ['Normal', 'normalMap'], ['Roughness', 'roughnessMap'], ['Metallic', 'metalnessMap'], ['Emission', 'emissiveMap']])
+      button(text + (m[slot] ? ' ✓' : ''), () => loadMap(slot));
+    button('Remove textures', () => {
+      all(x => { x.map = x.normalMap = x.roughnessMap = x.metalnessMap = x.emissiveMap = null; x.emissive.set(0); })();
+      ui();
+    });
+  },
+  Light() {
+    slider('Direction', light, 'az', -180, 180, 1);
+    slider('Height', light, 'el', 5, 89, 1);
+    slider('Intensity', light, 'power', 0, 8, 0.1);
+    slider('Warmth', light, 'warmth', 0, 1, 0.05);
+    slider('Shadow softness', light, 'soft', 0, 10, 0.5);
+    toggle('Ground plane', ground, 'visible');
+  },
+  Camera() {
+    note('Tap an object while on this tab to focus on it.');
+    slider('Focal length (mm) / zoom', cam, 'focal', 14, 200, 1);
+    title('Exposure');
+    slider('ISO', cam, 'iso', 50, 1600, 50);
+    slider('Shutter (1/x s)', cam, 'shutter', 15, 500, 5);
+    slider('Aperture f/', cam, 'f', 1.4, 16, 0.1);
+    title('Depth of field');
+    toggle('Depth of field', cam, 'dof');
+    slider('Focus distance', cam, 'focus', 0.5, 20, 0.1);
+    note('Aperture changes blur. Shutter changes brightness only (no motion blur).');
+  },
+  Animate() {
+    title('Key target');
+    choose([['object', 'Selected object'], ['camera', 'Camera'], ['light', 'Light']], keyTarget, v => {
+      keyTarget = v;
+      graph.key = null;
+      ui();
+    });
+    button('+ Keyframe', addKey);
+    button('Delete key here', deleteKeyHere);
+    slider('Length (frames)', time, 'frames', 24, Math.max(600, time.frames), 1, syncTimeline);
+    title('Graph editor');
+    button('Show graph', () => { graph.on = !graph.on; ui(); }, graph.on);
+    const set = Object.keys(tracks[ownerId()] || {});
+    if (!set.length) return note('Move the timeline, change the target, then press +Key.');
+    if (!set.includes(graph.channel)) { graph.channel = set[0]; graph.key = null; }
+    choose(set.map(c => [c, c]), graph.channel, v => { graph.channel = v; graph.key = null; drawGraph(); });
+    note('p position, r rotation, s scale, t camera target. Tap a point, then choose its curve. Blue dots shape the curve.');
+    for (const [text, mode] of [['Smooth', 'bezier'], ['Linear', 'linear'], ['Step', 'constant']]) button(text, () => {
+      if (!graph.key) return say('Tap a point on the graph first');
+      graph.key.mode = mode;
+      graph.key.h = EASE.slice();
+      applyTime();
+      drawGraph();
+    });
+  },
+  Export() {
+    button('Image (1080p)', () => exportImage(false));
+    button('Shadow catcher PNG', () => exportImage(true));
+    button('PNG sequence (zip)', exportSequence);
+    button('Model (GLB)', exportGLB);
+    note('PNG sequence is limited to 240 frames. GLB does not include keyframes made in this app. Projects cannot be saved yet.');
+  },
+};
+for (const name of Object.keys(pages)) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => {
+    if (state.tab === name) panel.hidden = !panel.hidden;
+    else { state.tab = name; panel.hidden = false; panel.scrollTop = 0; }
+    ui();
+  };
+  $('tabs').append(b);
+}
+function ui() {
+  const scroll = panel.scrollTop;
+  if (editor.o && (state.tab !== 'Model' || editor.o !== state.selected)) {
+    editor.exit();
+    if (state.selected) gizmo.attach(state.selected.root);
+  }
+  syncPreview();
+  panel.replaceChildren();
+  for (const b of $('tabs').children) b.className = b.textContent === state.tab ? 'on' : '';
+  pages[state.tab]();
+  panel.scrollTop = scroll;
+  document.body.classList.toggle('nopanel', panel.hidden);
+  for (const b of $('tsr').children) b.className = b.dataset.mode === gizmo.mode ? 'on' : '';
+  syncTimeline();
+  drawGraph();
+}
+
+// ---------- quick buttons and stats ----------
+for (const b of $('tsr').children) b.onclick = () => {
+  if (!b.dataset.mode) return addKey();
+  gizmo.setMode(b.dataset.mode);
+  ui();
+};
+$('undo').onclick = undo;
+$('redo').onclick = redo;
+let battery = null;
+navigator.getBattery?.().then(b => battery = b);
+let frames = 0, since = performance.now();
+function stats(now) {
+  frames++;
+  if (now - since < 1000) return;
+  const fps = Math.round(frames * 1000 / (now - since));
+  frames = 0;
+  since = now;
+  let tris = 0;
+  for (const o of objects) if (o.root.visible) o.root.traverse(c => {
+    if (c.isMesh && !c.userData.helper) tris += (c.geometry.index?.count ?? c.geometry.attributes.position.count) / 3;
+  });
+  const [word, colour] = fps >= 45 ? ['good', '#4cd964'] : fps >= 25 ? ['fair', '#4aa3ff'] : fps >= 15 ? ['risky', '#ff9f1a'] : ['critical', '#ff453a'];
+  const heap = performance.memory ? ` · JS memory ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB` : '';
+  const power = battery ? ` · battery ${Math.round(battery.level * 100)}%` : '';
+  $('stats').textContent = `${fps} fps · ${Math.round(tris)} triangles${heap}${power} · `;
+  $('stats').append(Object.assign(document.createElement('span'), { textContent: word, style: 'color:' + colour }));
+}
+
+// ---------- start ----------
+await builtinEnvironment('studio').catch(e => say('HDRI failed: ' + e.message));
+primitive('Cube');
+history.done.length = 0;
+screenSize();
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  if (busy) return;
+  stats(now);
+  if (time.playing) {
+    const end = time.frames / time.fps;
+    time.t += dt;
+    if (time.t >= end) time.t %= end;
+    applyTime();
+    syncTimeline();
+    if (graph.on) drawGraph();
+  }
+  orbit.update();
+  renderFrame();
+});
+window.studio = { objects, state, time, tracks, cam, select, primitive, booleanWith, addKey, setTime, undo, redo, editor, gizmo, camera, history, M };

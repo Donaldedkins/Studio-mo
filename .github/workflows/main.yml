@@ -1,14 +1,12 @@
-name: Build Studio M0
+name: Build Studio APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip Studio into its own folder
-        run: |
-          zip="$(ls Studio-M0*.zip | head -n 1)"
-          unzip -o "$zip" -d studio_build
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -16,9 +14,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - run: gradle -p studio_build :app:assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
+      # Reuse one test signing key between builds so updates install over the old app.
+      # It is kept in the Actions cache, not in the (public) repository.
+      - uses: actions/cache@v4
         with:
-          name: studio-m0-apk
-          path: studio_build/app/build/outputs/apk/debug/*.apk
-          
+          path: ~/.android/debug.keystore
+          key: studio-debug-key-v1
+      - name: Create the test key if there is none yet
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - run: gradle :app:assembleDebug --stacktrace
+      - name: Publish the APK on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n "s/.*versionName '0\.\([0-9]*\)'.*/\1/p" app/build.gradle)
+          name=$(printf 'Studio-%02d' "$version")
+          cp app/build/outputs/apk/debug/app-debug.apk "$name.apk"
+          gh release create "$name-build$GITHUB_RUN_NUMBER" "$name.apk" --target "$GITHUB_SHA" \
+            --title "$name (build $GITHUB_RUN_NUMBER)" --notes "Tap $name.apk below to download and install." --latest

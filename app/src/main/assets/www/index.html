@@ -1,0 +1,52 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Studio</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d1f24;color:#e8e8e8;font:13px sans-serif;user-select:none}
+#view{position:fixed;inset:0;touch-action:none}
+#tabs{position:fixed;top:0;left:0;right:0;display:flex;gap:2px;padding:3px;background:#000a;overflow-x:auto}
+button,select{background:#383c45;color:#fff;border:0;border-radius:5px;padding:7px 9px;font:inherit}
+button.on{background:#e07b39}
+#panel{position:fixed;top:38px;right:0;bottom:44px;width:230px;overflow-y:auto;background:#14161bdd;padding:8px}
+#panel h4{margin:10px 0 4px;color:#e07b39}
+#panel button,#panel select{margin:2px 1px}
+#panel label{display:block;margin-top:6px}
+#panel label span{float:right;color:#9ab}
+#panel input[type=range]{width:100%}
+#time{position:fixed;left:0;right:0;bottom:0;height:44px;display:flex;align-items:center;gap:6px;padding:0 6px;background:#000c}
+#scrub{flex:1}
+#graph{position:fixed;left:0;right:230px;bottom:44px;height:46%;background:#101216ee;touch-action:none;display:none}
+#msg{position:fixed;left:8px;bottom:52px;background:#000c;padding:6px 10px;border-radius:5px;display:none;max-width:60%;z-index:5}
+#dialog{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
+#dialog div{background:#262a32;padding:16px;border-radius:8px;max-width:80%;text-align:center}
+#dialog button{margin:8px 4px 0}
+#panel[hidden]{display:none}
+#opbar{position:fixed;left:8px;right:238px;bottom:92px;display:none;align-items:center;gap:8px;background:#000d;padding:6px 8px;border-radius:6px;z-index:4}
+#opbar label{flex:1;font-size:11px}
+#opbar input{width:100%}
+#tsr{position:fixed;right:238px;bottom:50px;display:flex;gap:2px;z-index:3}
+#tsr button{min-width:36px}
+#stats{position:fixed;left:6px;top:40px;font-size:10px;color:#cdd;text-shadow:0 0 3px #000;pointer-events:none}
+.nopanel #tsr{right:8px}
+.nopanel #opbar{right:8px}
+.nopanel #graph{right:0}
+.clean #tabs,.clean #panel,.clean #time,.clean #tsr,.clean #stats,.clean #graph{display:none!important}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
+</head><body>
+<div id="view"></div>
+<div id="tabs"></div>
+<div id="panel"></div>
+<canvas id="graph"></canvas>
+<div id="time"><button id="play">Play</button><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame"></span><button id="key">+Key</button><button id="undo">Undo</button><button id="redo">Redo</button></div>
+<div id="stats"></div>
+<div id="tsr"><button data-mode="translate">T</button><button data-mode="scale">S</button><button data-mode="rotate">R</button><button>◇+</button></div>
+<div id="opbar"></div>
+<div id="msg"></div>
+<div id="dialog"><div></div></div>
+<input id="file" type="file" hidden>
+<script>window.onerror=(m)=>{const e=document.getElementById('msg');e.style.display='block';e.textContent='Error: '+m};</script>
+<script type="module" src="./app.js"></script>
+</body></html>

@@ -941,14 +941,9 @@ const pages = {
   },
   'Edit / Modelling': basePages.Model,
   'Sculpt': function() {
-    const o = state.selected;
     title('Sculpt workspace');
-    if (!editable(o)) return note('Select a polygon shape or imported mesh first. Sculpting is not yet implemented as a brush-based workflow in this build.');
-    title('Mesh preparation');
-    button('Subdivide selected faces', () => { const f = editor.faces(); if (!f.size) return say('Select faces first in Edit / Modelling'); editor.run(m => M.subdivide(m, f)); });
-    button('Smooth by subdivision', () => { const f = new Set(o.mesh.f.map((_,i)=>i)); editor.run(m => M.subdivide(m, f)); });
-    note('Brush sculpting tools (Draw, Clay, Crease, Smooth) are not yet implemented. Use Edit / Modelling for the available topology tools.');
-    note('The current mesh engine supports topology edits. Dedicated draw, clay, crease and smooth sculpt brushes are still to be built.');
+    note('The current mesh engine does not yet include brush-based sculpting. Draw, Clay, Crease, Smooth and remesh brushes still need to be implemented.');
+    note('Use Edit / Modelling for the available polygon selection, extrusion, inset, bevel, loop cut and subdivision tools.');
   },
   'Rigging': function() {
     title('Character rigging');
@@ -982,7 +977,7 @@ const pages = {
     note('Use Material mode for environment lighting controls.');
     note('Still rendering and GLB export are available. Render queue, advanced passes and final render settings are still in development.');
   },
-  'Scene': basePages.Scene
+  'Scene': function() { basePages.Scene(); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
 };
 for (const name of Object.keys(pages)) {
   const b = document.createElement('button');

@@ -71,3 +71,5 @@ jobs:
           path: dist/Blender-Mobile-arm64.apk
           if-no-files-found: error
           retention-days: 14
+
+# Re-triggered by a new branch commit to start the Actions build.

@@ -657,7 +657,8 @@ function resize(w, h, ratio) {
   camera.updateProjectionMatrix();
 }
 const screenSize = () => {
-  resize(innerWidth, innerHeight, Math.min(devicePixelRatio, 1.5));
+  const box = $('view').getBoundingClientRect();
+  resize(Math.max(1, box.width), Math.max(1, box.height), Math.min(devicePixelRatio, 1.5));
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   drawGraph();
@@ -946,7 +947,7 @@ const pages = {
     title('Mesh preparation');
     button('Subdivide selected faces', () => { const f = editor.faces(); if (!f.size) return say('Select faces first in Edit / Modelling'); editor.run(m => M.subdivide(m, f)); });
     button('Smooth by subdivision', () => { const f = new Set(o.mesh.f.map((_,i)=>i)); editor.run(m => M.subdivide(m, f)); });
-    button('Bevel edges', editor.bevel);
+    note('Brush sculpting tools (Draw, Clay, Crease, Smooth) are not yet implemented. Use Edit / Modelling for the available topology tools.');
     note('The current mesh engine supports topology edits. Dedicated draw, clay, crease and smooth sculpt brushes are still to be built.');
   },
   'Rigging': function() {
@@ -978,7 +979,7 @@ const pages = {
     button('PNG sequence (ZIP)', exportSequence);
     button('Export model (GLB)', exportGLB);
     title('Lighting and camera');
-    button('Lighting controls', () => { state.tab='Scene'; ui(); });
+    note('Use Material mode for environment lighting controls.');
     note('Still rendering and GLB export are available. Render queue, advanced passes and final render settings are still in development.');
   },
   'Scene': basePages.Scene
@@ -1018,6 +1019,18 @@ for (const b of $('tsr').children) b.onclick = () => {
 };
 $('undo').onclick = undo;
 $('redo').onclick = redo;
+
+$('saveproject').onclick = exportGLB;
+$('addquick').onclick = () => primitive('Cube');
+$('paneltoggle').onclick = () => { panel.hidden = !panel.hidden; screenSize(); };
+const left = [...document.querySelectorAll('#lefttools button[data-mode]')];
+for (const b of left) b.onclick = () => { gizmo.setMode(b.dataset.mode); ui(); };
+document.querySelector('#lefttools button:first-child').onclick = () => {
+  if (state.selected) gizmo.attach(state.selected.root);
+  say('Object selection active');
+};
+window.addEventListener('resize', () => { screenSize(); });
+
 let battery = null;
 navigator.getBattery?.().then(b => battery = b);
 let frames = 0, since = performance.now();

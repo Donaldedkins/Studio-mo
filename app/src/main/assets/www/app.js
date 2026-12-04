@@ -26,6 +26,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 $('view').append(renderer.domElement);
@@ -59,8 +60,9 @@ gizmo.addEventListener('dragging-changed', e => orbit.enabled = !e.value);
 const light = { az: -50, el: 45, power: 2, warmth: 0.3, soft: 3 };
 const cam = { focal: 35, iso: 100, shutter: 60, f: 2.8, dof: false, focus: 5 };
 const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
+const prefs = Object.assign({quality:'balanced', shadows:true, resolution:'0.8', diagnostics:true, remember:true}, (()=>{try{return JSON.parse(localStorage.getItem('anora.v04.preferences')||'{}')}catch{return {}}})());
 const time = { t: 0, fps: 24, frames: 120, playing: false };
-const state = { tab: 'Scene', selected: null, preview: true };
+const state = { tab: 'Scene', selected: null, preview: true, home: true, projectName: 'Untitled Project' };
 const objects = [];
 const ownerOf = new WeakMap();
 let nextId = 1;
@@ -641,6 +643,8 @@ function applySettings() {
   const a = deg(light.az), e = deg(light.el);
   sun.position.set(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)).multiplyScalar(12);
   sun.intensity = light.power;
+  renderer.shadowMap.enabled = !!prefs.shadows;
+  sun.shadow.mapSize.setScalar(prefs.quality === 'high' ? 1024 : prefs.quality === 'low' ? 256 : 512);
   sun.color.setRGB(1, 1 - 0.12 * light.warmth, 1 - 0.5 * light.warmth);
   sun.shadow.radius = light.soft;
 }
@@ -649,6 +653,7 @@ function renderFrame() {
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
 }
 function resize(w, h, ratio) {
+  ratio = Math.min(ratio, Number(prefs.resolution || 0.8) * (prefs.quality === 'high' ? 1.5 : prefs.quality === 'low' ? 0.75 : 1.15));
   renderer.setPixelRatio(ratio);
   renderer.setSize(w, h, false);
   composer.setPixelRatio(ratio);
@@ -1006,6 +1011,126 @@ function ui() {
   drawGraph();
 }
 
+
+// ---------- Anora v04 home, projects and preferences ----------
+const homeScreen = $('homeScreen');
+function homeView(section='main') {
+  state.home = true;
+  homeScreen.hidden = false;
+  $('homeMain').hidden = section !== 'main';
+  $('homeSettings').hidden = section !== 'settings';
+  document.body.classList.add('atHome');
+  $('homebtn').textContent = '⌂ Home';
+  setPlaying(false);
+  if (section === 'main') renderRecentProjects();
+}
+function editorView() {
+  state.home = false;
+  homeScreen.hidden = true;
+  document.body.classList.remove('atHome');
+  screenSize();
+  ui();
+}
+function readProjects() {
+  try { return JSON.parse(localStorage.getItem('anora.v04.projects') || '[]'); } catch { return []; }
+}
+function writeProjects(items) {
+  if (!prefs.remember) return;
+  try { localStorage.setItem('anora.v04.projects', JSON.stringify(items.slice(0,12))); } catch(e) { say('Device storage is full; export the project file instead.'); }
+}
+function projectSnapshot() {
+  return {
+    format:'anora-project', version:4, name:state.projectName, savedAt:new Date().toISOString(),
+    settings:{light:{...light},camera:{...cam},environment:{...env},time:{t:time.t,fps:time.fps,frames:time.frames}},
+    objects:objects.filter(o=>o.kind==='prim' && o.mesh).map(o=>({
+      kind:'prim',name:o.name,mesh:M.clone(o.mesh),
+      position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
+      material: {color:o.root.material.color?.getHex?.() ?? 0xc8c8c8,roughness:o.root.material.roughness ?? .4,metalness:o.root.material.metalness ?? 0}
+    }))
+  };
+}
+async function saveAnoraProject(download=true) {
+  const data=projectSnapshot();
+  const json=JSON.stringify(data);
+  try {
+    const items=readProjects().filter(p=>p.name!==data.name);
+    items.unshift({name:data.name, savedAt:data.savedAt, data});
+    writeProjects(items);
+  } catch(e) { say('Could not store project locally.'); }
+  if (download) await saveBlob(new Blob([json],{type:'application/json'}),(data.name||'Anora-Project').replace(/[^a-z0-9_-]/gi,'_')+'.anora.json');
+  else say('Project saved on this device');
+  renderRecentProjects();
+}
+function restoreProject(data) {
+  if (!data || data.format!=='anora-project' || !Array.isArray(data.objects)) throw new Error('This is not a valid Anora project file');
+  for (const o of [...objects]) detach(o);
+  history.done.length=0; history.undone.length=0;
+  for (const item of data.objects) {
+    const material=newMaterial();
+    if(item.material){material.color.setHex(item.material.color);material.roughness=item.material.roughness;material.metalness=item.material.metalness;}
+    const built=shape(item.mesh,material);
+    const o=add(built.mesh,'prim',item.name||'Mesh');
+    Object.assign(o,{mesh:M.clone(item.mesh),faceOfTri:built.faceOfTri});
+    o.root.position.fromArray(item.position||[0,0,0]);
+    o.root.rotation.fromArray(item.rotation||[0,0,0]);
+    o.root.scale.fromArray(item.scale||[1,1,1]);
+  }
+  if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});}
+  state.projectName=data.name||'Imported Project';
+  if(!objects.length) primitive('Cube');
+  select(objects[0]||null); applySettings(); editorView(); say('Opened '+state.projectName);
+}
+function renderRecentProjects() {
+  const host=$('recentProjects'); host.replaceChildren();
+  const items=readProjects();
+  if(!items.length){const p=document.createElement('div');p.className='homecard';p.textContent='No saved projects yet. Create a project and save it to see it here.';host.append(p);return;}
+  for(const item of items.slice(0,8)){
+    const row=document.createElement('div');row.className='projectrow';
+    const info=document.createElement('div');info.textContent=item.name||'Untitled Project';
+    const small=document.createElement('small');small.textContent=item.savedAt?new Date(item.savedAt).toLocaleString():'Saved on this device';info.append(small);
+    const actions=document.createElement('div');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{try{restoreProject(item.data)}catch(e){say(e.message)}};
+    const del=document.createElement('button');del.textContent='×';del.title='Remove from recent';del.onclick=()=>{writeProjects(readProjects().filter(p=>p!==item));renderRecentProjects()};
+    actions.append(open,del);row.append(info,actions);host.append(row);
+  }
+}
+function newAnoraProject() {
+  for(const o of [...objects]) detach(o);
+  history.done.length=0;history.undone.length=0;
+  state.projectName='Untitled Project';state.selected=null;
+  primitive('Cube');history.done.length=0;
+  editorView();say('New Anora project created');
+}
+function openAnoraProject() {
+  pickFiles(false,async ([file])=>{
+    if(!file.name.toLowerCase().endsWith('.json')) throw new Error('Choose an .anora.json project file');
+    const data=JSON.parse(await file.text());restoreProject(data);
+    const items=readProjects().filter(p=>p.name!==data.name);items.unshift({name:data.name,data,savedAt:data.savedAt});writeProjects(items);
+  });
+}
+function showPreferences() {
+  $('qualityPref').value=prefs.quality;
+  $('shadowPref').checked=!!prefs.shadows;
+  $('dprPref').value=String(prefs.resolution);
+  $('diagnosticsPref').checked=!!prefs.diagnostics;
+  $('autosavePref').checked=!!prefs.remember;
+  homeView('settings');
+}
+$('homebtn').onclick=()=>homeView('main');
+$('newProject').onclick=newAnoraProject;
+$('newScene').onclick=newAnoraProject;
+$('openProject').onclick=openAnoraProject;
+$('openProject2').onclick=openAnoraProject;
+$('settingsBtn').onclick=showPreferences;
+$('settingsBack').onclick=()=>homeView('main');
+$('savePrefs').onclick=()=>{
+  prefs.quality=$('qualityPref').value;prefs.shadows=$('shadowPref').checked;
+  prefs.resolution=$('dprPref').value;prefs.diagnostics=$('diagnosticsPref').checked;
+  prefs.remember=$('autosavePref').checked;
+  localStorage.setItem('anora.v04.preferences',JSON.stringify(prefs));
+  screenSize();applySettings();homeView('main');say('Preferences applied');
+};
+window.anoraHandleBack=()=>{if(!state.home){homeView('main');return true;}return false;};
+
 // ---------- quick buttons and stats ----------
 for (const b of $('tsr').children) b.onclick = () => {
   if (!b.dataset.mode) return addKey();
@@ -1015,7 +1140,7 @@ for (const b of $('tsr').children) b.onclick = () => {
 $('undo').onclick = undo;
 $('redo').onclick = redo;
 
-$('saveproject').onclick = exportGLB;
+$('saveproject').onclick = () => saveAnoraProject(true);
 $('addquick').onclick = () => primitive('Cube');
 $('paneltoggle').onclick = () => { panel.hidden = !panel.hidden; screenSize(); };
 const left = [...document.querySelectorAll('#lefttools button[data-mode]')];
@@ -1024,7 +1149,7 @@ document.querySelector('#lefttools button:first-child').onclick = () => {
   if (state.selected) gizmo.attach(state.selected.root);
   say('Object selection active');
 };
-window.addEventListener('resize', () => { screenSize(); });
+window.addEventListener('resize', () => { if(!state.home) screenSize(); });
 
 let battery = null;
 navigator.getBattery?.().then(b => battery = b);
@@ -1042,16 +1167,17 @@ function stats(now) {
   const [word, colour] = fps >= 45 ? ['good', '#4cd964'] : fps >= 25 ? ['fair', '#4aa3ff'] : fps >= 15 ? ['risky', '#ff9f1a'] : ['critical', '#ff453a'];
   const heap = performance.memory ? ` · JS memory ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB` : '';
   const power = battery ? ` · battery ${Math.round(battery.level * 100)}%` : '';
+  $('stats').style.display = prefs.diagnostics ? 'block' : 'none';
   $('stats').textContent = `${fps} fps · ${Math.round(tris)} triangles${heap}${power} · `;
   $('stats').append(Object.assign(document.createElement('span'), { textContent: word, style: 'color:' + colour }));
 }
 
 // ---------- start ----------
 await builtinEnvironment('studio').catch(e => say('HDRI failed: ' + e.message));
-primitive('Cube');
 history.done.length = 0;
 screenSize();
 let last = performance.now();
+homeView('main');
 renderer.setAnimationLoop(now => {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;

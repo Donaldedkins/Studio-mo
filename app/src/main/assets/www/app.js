@@ -770,7 +770,7 @@ function choose(options, current, fn) {
 }
 
 let booleanTarget = 0;
-const pages = {
+const basePages = {
   Scene() {
     title('Add');
     for (const t of ['Cube', 'Sphere', 'Cylinder', 'Cone', 'Torus', 'Prism', 'Plane']) button(t, () => primitive(t));
@@ -922,6 +922,67 @@ const pages = {
     note('PNG sequence is limited to 240 frames. GLB does not include keyframes made in this app. Projects cannot be saved yet.');
   },
 };
+const pages = {
+  'Material': basePages.Material,
+  'Solid': function() {
+    title('Viewport display');
+    const o = state.selected;
+    toggle('Ground plane', ground, 'visible');
+    if (o) {
+      const mats = materialsOf(o);
+      button('Solid shading', () => { mats.forEach(m => { if ('wireframe' in m) m.wireframe = false; }); ui(); });
+      button('Wireframe', () => { mats.forEach(m => { if ('wireframe' in m) m.wireframe = true; }); ui(); });
+      button('Duplicate object', () => duplicate(o));
+      button('Focus selected', () => { const b = new THREE.Box3().setFromObject(o.root); orbit.target.copy(b.getCenter(new THREE.Vector3())); });
+    } else note('Select an object in Scene mode to inspect its viewport display.');
+    title('Scene objects');
+    for (const x of objects) button(x.name, () => select(x), x === o);
+  },
+  'Edit / Modelling': basePages.Model,
+  'Sculpt': function() {
+    const o = state.selected;
+    title('Sculpt workspace');
+    if (!editable(o)) return note('Select a polygon shape or imported mesh first. Sculpting is not yet implemented as a brush-based workflow in this build.');
+    title('Mesh preparation');
+    button('Subdivide selected faces', () => { const f = editor.faces(); if (!f.size) return say('Select faces first in Edit / Modelling'); editor.run(m => M.subdivide(m, f)); });
+    button('Smooth by subdivision', () => { const f = new Set(o.mesh.f.map((_,i)=>i)); editor.run(m => M.subdivide(m, f)); });
+    button('Bevel edges', editor.bevel);
+    note('The current mesh engine supports topology edits. Dedicated draw, clay, crease and smooth sculpt brushes are still to be built.');
+  },
+  'Rigging': function() {
+    title('Character rigging');
+    const o = state.selected;
+    if (!o) return note('Select or import a character model. Rigging controls will appear here as the armature editor is implemented.');
+    const bones = [];
+    o.root.traverse(x => { if (x.isBone) bones.push(x); });
+    title('Armature');
+    note(bones.length ? bones.length + ' imported bones detected.' : 'No armature bones detected on the selected object.');
+    if (o.clips.length) {
+      title('Imported motion clips');
+      choose(o.clips.map((c,i)=>[i,c.name||'Clip '+(i+1)]),o.clip,v=>{o.clip=+v;o.mixer?.stopAllAction();o.mixer?.clipAction(o.clips[o.clip]).play();});
+    }
+    note('IK/FK controls, bone creation, skin weighting and pose editing are not yet implemented.');
+  },
+  'Motion Tracking': function() {
+    title('Camera tracking');
+    button('Import footage…', () => pickFiles(false, importVideo));
+    note('Footage can currently be placed as a video plane in the 3D scene.');
+    title('Tracking workflow');
+    note('Feature tracking, camera solving, lens calibration and cleanup are not yet implemented. This panel is reserved for that workflow.');
+  },
+  'Animation': basePages.Animate,
+  'Render': function() {
+    title('Render output');
+    button('Render still image (1080p)', () => exportImage(false));
+    button('Shadow catcher PNG', () => exportImage(true));
+    button('PNG sequence (ZIP)', exportSequence);
+    button('Export model (GLB)', exportGLB);
+    title('Lighting and camera');
+    button('Lighting controls', () => { state.tab='Scene'; ui(); });
+    note('Still rendering and GLB export are available. Render queue, advanced passes and final render settings are still in development.');
+  },
+  'Scene': basePages.Scene
+};
 for (const name of Object.keys(pages)) {
   const b = document.createElement('button');
   b.textContent = name;
@@ -934,7 +995,7 @@ for (const name of Object.keys(pages)) {
 }
 function ui() {
   const scroll = panel.scrollTop;
-  if (editor.o && (state.tab !== 'Model' || editor.o !== state.selected)) {
+  if (editor.o && (state.tab !== 'Edit / Modelling' || editor.o !== state.selected)) {
     editor.exit();
     if (state.selected) gizmo.attach(state.selected.root);
   }

@@ -315,7 +315,7 @@ export function edgeLoop(m, start) {
 }
 
 // Chamfers only the chosen edges. Faces that don't touch them are left alone.
-export function bevel(m, chosen, width) {
+export function bevel(m, chosen, width, segments = 1) {
   if (width <= 0) return;
   const edges = edgesOf(m), owner = new Map();
   m.f.forEach((f, fi) => f.forEach((a, i) => owner.set(a + '>' + f[(i + 1) % f.length], fi)));
@@ -409,7 +409,16 @@ export function bevel(m, chosen, width) {
     if (!e) continue;
     const F = owner.get(e.a + '>' + e.b), G = owner.get(e.b + '>' + e.a);
     const at = (fi, v) => corner[fi].get(v)[0];
-    faces.push([at(F, e.b), at(F, e.a), at(G, e.a), at(G, e.b)]);
+    const a0 = at(F, e.a), a1 = at(G, e.a), b0 = at(F, e.b), b1 = at(G, e.b);
+    const count = Math.max(1, Math.min(12, Math.round(segments)));
+    const a = [a0], b = [b0];
+    for (let j = 1; j < count; j++) {
+      const t = j / count, smooth = t * t * (3 - 2 * t);
+      a.push(add(V(m.v[a0]).lerp(V(m.v[a1]), smooth)));
+      b.push(add(V(m.v[b0]).lerp(V(m.v[b1]), smooth)));
+    }
+    a.push(a1); b.push(b1);
+    for (let j = 0; j < count; j++) faces.push([b[j], a[j], a[j + 1], b[j + 1]]);
   }
   // Close the little gaps at the ends of the new strips.
   const directed = new Set();

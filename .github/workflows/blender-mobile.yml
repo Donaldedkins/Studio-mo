@@ -31,7 +31,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Set up Android SDK and NDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
       - name: Install Android toolchain
         run: |
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
@@ -72,4 +74,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Re-triggered by a new branch commit to start the Actions build.
+# Android setup uses v4; the deprecated SDK 'tools' package is not installed.

@@ -3,50 +3,58 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Anora 3D</title>
 <style>
+:root{--bg:#101318;--surface:#191e26;--surface2:#222a35;--line:#303947;--muted:#8290a2;--ink:#edf2f8;--accent:#b4f06a;--accent2:#82b7ff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:#1d1f24;color:#e8e8e8;font:13px sans-serif;user-select:none}
-#view{position:fixed;inset:0;touch-action:none}
-#tabs{position:fixed;top:0;left:0;right:0;display:flex;gap:2px;padding:3px;background:#000a;overflow-x:auto}
-button,select{background:#383c45;color:#fff;border:0;border-radius:5px;padding:7px 9px;font:inherit}
-button.on{background:#e07b39}
-#panel{position:fixed;top:38px;right:0;bottom:44px;width:230px;overflow-y:auto;background:#14161bdd;padding:8px}
-#panel h4{margin:10px 0 4px;color:#e07b39}
-#panel button,#panel select{margin:2px 1px}
-#panel label{display:block;margin-top:6px}
-#panel label span{float:right;color:#9ab}
-#panel input[type=range]{width:100%}
-#time{position:fixed;left:0;right:0;bottom:0;height:44px;display:flex;align-items:center;gap:6px;padding:0 6px;background:#000c}
-#scrub{flex:1}
-#graph{position:fixed;left:0;right:230px;bottom:44px;height:46%;background:#101216ee;touch-action:none;display:none}
-#msg{position:fixed;left:8px;bottom:52px;background:#000c;padding:6px 10px;border-radius:5px;display:none;max-width:60%;z-index:5}
-#dialog{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
-#dialog div{background:#262a32;padding:16px;border-radius:8px;max-width:80%;text-align:center}
-#dialog button{margin:8px 4px 0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:12px Inter,Roboto,Arial,sans-serif;user-select:none}
+#view{position:fixed;inset:52px 292px 154px 58px;touch-action:none;background:radial-gradient(ellipse at 50% 45%,#29313b 0,#151a21 72%)}
+#view canvas{display:block}
+#top{position:fixed;z-index:8;inset:0 0 auto;height:52px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#151a21;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:800;letter-spacing:.12em;white-space:nowrap}
+.brandmark{width:24px;height:24px;border-radius:8px;background:var(--accent);color:#111;display:grid;place-items:center;font-weight:900}
+#tabs{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1}
+#tabs button{white-space:nowrap;background:transparent;color:#9aa7b8;padding:9px 10px;border-radius:7px;font-weight:650}
+#tabs button.on{background:#303b2c;color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+button,select{background:var(--surface2);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:inherit}
+button{cursor:pointer}button:active{transform:translateY(1px)}button.on{border-color:#8dbb58;color:var(--accent);background:#293526}
+#panel{position:fixed;z-index:6;top:52px;right:0;bottom:154px;width:292px;overflow-y:auto;background:var(--surface);border-left:1px solid var(--line);padding:14px}
+#panel h4{margin:14px 0 7px;color:var(--accent);font-size:10px;letter-spacing:.14em;text-transform:uppercase}
+#panel button,#panel select{margin:3px 2px}
+#panel label{display:block;margin-top:10px;color:#c6d0dc}
+#panel label span{float:right;color:var(--accent2);font-variant-numeric:tabular-nums}
+#panel input[type=range]{width:100%;accent-color:var(--accent)}
+#panel select{max-width:100%}
 #panel[hidden]{display:none}
-#opbar{position:fixed;left:8px;right:238px;bottom:92px;display:none;align-items:center;gap:8px;background:#000d;padding:6px 8px;border-radius:6px;z-index:4}
+#lefttools{position:fixed;z-index:7;top:52px;left:0;bottom:154px;width:58px;display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 6px;background:#151a21;border-right:1px solid var(--line)}
+#lefttools button{width:42px;height:40px;padding:0;font-size:15px;background:transparent;border-color:transparent;color:#9eabba}
+#lefttools button.on{background:#303b2c;color:var(--accent);border-color:#46583a}
+#time{position:fixed;z-index:7;left:0;right:0;bottom:0;height:154px;display:flex;align-items:flex-start;gap:8px;padding:10px 12px;background:#151a21;border-top:1px solid var(--line);flex-wrap:wrap}
+#time:before{content:"TIMELINE  /  KEYFRAMES";width:100%;color:var(--muted);font-size:10px;letter-spacing:.16em;font-weight:700}
+#play,#key,#undo,#redo{min-width:54px}
+#scrub{flex:1;min-width:70px;accent-color:var(--accent)}
+#frame{color:var(--accent);min-width:42px;text-align:center}
+#graph{position:fixed;z-index:5;left:58px;right:292px;bottom:154px;height:34%;background:#111720f2;border:1px solid var(--line);border-bottom:0;touch-action:none;display:none}
+#msg{position:fixed;left:70px;bottom:166px;background:#26313d;padding:9px 13px;border:1px solid var(--line);border-radius:8px;display:none;max-width:60%;z-index:10}
+#dialog{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:20}
+#dialog div{background:#202833;border:1px solid var(--line);padding:18px;border-radius:12px;max-width:80%;text-align:center}
+#dialog button{margin:8px 4px 0}
+#opbar{position:fixed;left:72px;right:310px;bottom:164px;display:none;align-items:center;gap:8px;background:#202833;padding:8px;border:1px solid var(--line);border-radius:9px;z-index:9}
 #opbar label{flex:1;font-size:11px}
-#opbar input{width:100%}
-#tsr{position:fixed;right:238px;bottom:50px;display:flex;gap:2px;z-index:3}
-#tsr button{min-width:36px}
-#stats{position:fixed;left:6px;top:40px;font-size:10px;color:#cdd;text-shadow:0 0 3px #000;pointer-events:none}
-.nopanel #tsr{right:8px}
-.nopanel #opbar{right:8px}
-.nopanel #graph{right:0}
-.clean #tabs,.clean #panel,.clean #time,.clean #tsr,.clean #stats,.clean #graph{display:none!important}
+#opbar input{width:100%;accent-color:var(--accent)}
+#tsr{position:fixed;z-index:8;left:70px;top:64px;display:flex;gap:4px;background:#171d26dd;padding:5px;border:1px solid var(--line);border-radius:9px}
+#tsr button{min-width:34px;padding:7px}
+#stats{position:fixed;left:72px;top:112px;font-size:10px;color:#b5c2d0;text-shadow:0 1px 3px #000;pointer-events:none}
+.nopanel #view{right:0}.nopanel #graph{right:0}.nopanel #opbar{right:12px}
+.clean #top,.clean #lefttools,.clean #panel,.clean #time,.clean #tsr,.clean #stats,.clean #graph{display:none!important}
+@media(max-width:700px){#view{right:0;bottom:154px}#panel{top:auto;bottom:154px;left:58px;right:0;width:auto;max-height:43%;border-left:1px solid var(--line);border-top:1px solid var(--line);background:#171d26f5}#tabs{max-width:calc(100vw - 125px)}#top{gap:6px;padding:0 7px}.brand{font-size:12px}.brandmark{width:21px;height:21px}#tabs button{padding:8px 7px;font-size:11px}#graph{left:58px;right:0}#opbar{left:66px;right:8px}#tsr{left:65px}#stats{left:66px}}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body>
-<div id="view"></div>
-<div id="tabs"></div>
-<div id="panel"></div>
-<canvas id="graph"></canvas>
-<div id="time"><button id="play">Play</button><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame"></span><button id="key">+Key</button><button id="undo">Undo</button><button id="redo">Redo</button></div>
-<div id="stats"></div>
-<div id="tsr"><button data-mode="translate">T</button><button data-mode="scale">S</button><button data-mode="rotate">R</button><button>◇+</button></div>
-<div id="opbar"></div>
-<div id="msg"></div>
-<div id="dialog"><div></div></div>
-<input id="file" type="file" hidden>
+<header id="top"><div class="brand"><span class="brandmark">A</span> ANORA <span style="color:#81909f;font-weight:500">3D</span></div><div id="tabs"></div><button id="saveproject" title="Save project">Save</button></header>
+<nav id="lefttools"><button title="Select" class="on">↖</button><button data-mode="translate" title="Move">✣</button><button data-mode="rotate" title="Rotate">⟳</button><button data-mode="scale" title="Scale">□</button><button title="Add primitive" id="addquick">＋</button><button title="Toggle inspector" id="paneltoggle">☷</button></nav>
+<div id="view"></div><div id="panel"></div><canvas id="graph"></canvas>
+<div id="time"><button id="play">Play</button><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">+Key</button><button id="undo">Undo</button><button id="redo">Redo</button></div>
+<div id="stats"></div><div id="tsr"><button data-mode="translate">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="quickkey">◇+</button></div>
+<div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>
 <script>window.onerror=(m)=>{const e=document.getElementById('msg');e.style.display='block';e.textContent='Error: '+m};</script>
 <script type="module" src="./app.js"></script>
 </body></html>

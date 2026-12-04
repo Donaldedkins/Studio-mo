@@ -241,7 +241,7 @@ export function createEditor({ camera, canvas, gizmo, say, rebuild, history, ui 
     if (ed.op) return;
     let e = ed.edges();
     if (!e.size) { e = new Set(M.edgesOf(mesh()).keys()); say('Nothing selected: bevelling every edge'); }
-    start('Bevel', [['width', 0, 0.4, 0.08, 0.005]], (m, v) => M.bevel(m, e, v.width));
+    start('Bevel', [['width', 0, 0.4, 0.08, 0.005], ['segments', 1, 12, 1, 1]], (m, v) => M.bevel(m, e, v.width, v.segments));
   };
   ed.slice = () => {
     if (ed.op) return;

@@ -11,7 +11,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #top{position:fixed;z-index:8;inset:0 0 auto;height:52px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#151a21;border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:800;letter-spacing:.12em;white-space:nowrap}
 .brandmark{width:24px;height:24px;border-radius:8px;background:var(--accent);color:#111;display:grid;place-items:center;font-weight:900}
-#tabs{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1}
+#homebtn{background:#28323d;border-color:#3c4b5b;color:var(--accent);white-space:nowrap}#tabs{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1}
 #tabs button{white-space:nowrap;background:transparent;color:#9aa7b8;padding:9px 10px;border-radius:7px;font-weight:650}
 #tabs button.on{background:#303b2c;color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
 button,select{background:var(--surface2);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:inherit}
@@ -45,13 +45,57 @@ button{cursor:pointer}button:active{transform:translateY(1px)}button.on{border-c
 #stats{position:fixed;left:72px;top:112px;font-size:10px;color:#b5c2d0;text-shadow:0 1px 3px #000;pointer-events:none}
 .nopanel #view{right:0}.nopanel #graph{right:0}.nopanel #opbar{right:12px}
 .clean #top,.clean #lefttools,.clean #panel,.clean #time,.clean #tsr,.clean #stats,.clean #graph{display:none!important}
+
+#homeScreen{position:fixed;inset:52px 0 0;z-index:30;overflow:auto;background:radial-gradient(ellipse at 50% 0%,#273443 0,#11161e 56%);padding:clamp(16px,4vw,42px)}
+#homeScreen[hidden]{display:none}
+.homewrap{max-width:1000px;margin:0 auto}
+.homehero{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:18px 0 28px}
+.homehero h1{font-size:clamp(28px,5vw,48px);letter-spacing:.08em;margin:0 0 8px}
+.homesub{color:#a6b4c4;font-size:13px}
+.homeactions{display:flex;gap:8px;flex-wrap:wrap}
+.homeactions button,.homecard button{padding:12px 16px}
+.primary{background:var(--accent);color:#141a12;border-color:var(--accent);font-weight:800}
+.homegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0 28px}
+.homecard{background:#1a222d;border:1px solid #354354;border-radius:13px;padding:16px;min-height:112px}
+.homecard h3{margin:0 0 8px;font-size:14px}.homecard p{color:#9aa9ba;line-height:1.5;margin:0 0 12px}
+.homesection{font-size:11px;letter-spacing:.16em;color:#9aabba;margin:28px 0 10px;text-transform:uppercase}
+.projectrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 15px;background:#1a222d;border:1px solid #303d4b;border-radius:10px;margin:8px 0}
+.projectrow small{display:block;color:#8d9cad;margin-top:4px}
+#homeSettings{max-width:680px}
+.prefrow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid #303d4b}
+.prefrow select,.prefrow input{max-width:160px}
+@media(max-width:700px){#homeScreen{padding:16px}.homehero{margin:12px 0 20px}.homeactions button{padding:10px 12px}}
 @media(max-width:700px){#view{right:0;bottom:154px}#panel{top:auto;bottom:154px;left:58px;right:0;width:auto;max-height:43%;border-left:1px solid var(--line);border-top:1px solid var(--line);background:#171d26f5}#tabs{max-width:calc(100vw - 125px)}#top{gap:6px;padding:0 7px}.brand{font-size:12px}.brandmark{width:21px;height:21px}#tabs button{padding:8px 7px;font-size:11px}#graph{left:58px;right:0}#opbar{left:66px;right:8px}#tsr{left:65px}#stats{left:66px}}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body>
-<header id="top"><div class="brand"><span class="brandmark">A</span> ANORA <span style="color:#81909f;font-weight:500">3D</span></div><div id="tabs"></div><button id="saveproject" title="Save project">Save</button></header>
+<header id="top"><div class="brand"><span class="brandmark">A</span> ANORA <span style="color:#81909f;font-weight:500">3D</span></div><button id="homebtn">⌂ Home</button><div id="tabs"></div><button id="saveproject" title="Save project">Save</button></header>
 <nav id="lefttools"><button title="Select" class="on">↖</button><button data-mode="translate" title="Move">✣</button><button data-mode="rotate" title="Rotate">⟳</button><button data-mode="scale" title="Scale">□</button><button title="Add primitive" id="addquick">＋</button><button title="Toggle inspector" id="paneltoggle">☷</button></nav>
-<div id="view"></div><div id="panel"></div><canvas id="graph"></canvas>
+<div id="view"></div><div id="panel"></div>
+<section id="homeScreen">
+ <div class="homewrap" id="homeMain">
+  <div class="homehero"><div><h1>ANORA <span style="color:#b4f06a">3D</span></h1><div class="homesub">A mobile 3D creation workspace</div></div><div class="homeactions"><button class="primary" id="newProject">＋ New project</button><button id="openProject">Open project</button></div></div>
+  <div class="homesection">Start creating</div>
+  <div class="homegrid">
+   <article class="homecard"><h3>New 3D scene</h3><p>Start with a clean scene and add models, lights, cameras and media.</p><button class="primary" id="newScene">Create scene</button></article>
+   <article class="homecard"><h3>Open a project</h3><p>Continue an Anora project saved on this device or open an exported project file.</p><button id="openProject2">Browse projects</button></article>
+   <article class="homecard"><h3>Preferences</h3><p>Choose viewport quality, shadows, performance and interface behaviour.</p><button id="settingsBtn">Settings & preferences</button></article>
+  </div>
+  <div class="homesection">Recent projects</div><div id="recentProjects"></div>
+  <div class="homesection">Workspace</div><div class="homesub">Nine focused modes · Editable polygon meshes · Animation timeline · Mobile-optimised viewport</div>
+ </div>
+ <div class="homewrap" id="homeSettings" hidden><div class="homehero"><div><h1>Settings</h1><div class="homesub">Anora 3D preferences</div></div><button id="settingsBack">← Home</button></div>
+  <div class="homecard"><h3>Viewport performance</h3>
+   <div class="prefrow"><label for="qualityPref">Viewport quality</label><select id="qualityPref"><option value="low">Battery saver</option><option value="balanced">Balanced</option><option value="high">High quality</option></select></div>
+   <div class="prefrow"><label for="shadowPref">Realtime shadows</label><input id="shadowPref" type="checkbox" checked></div>
+   <div class="prefrow"><label for="dprPref">Render resolution scale</label><select id="dprPref"><option value="0.65">65%</option><option value="0.8">80%</option><option value="1">100%</option></select></div>
+   <div class="prefrow"><label for="diagnosticsPref">Performance overlay</label><input id="diagnosticsPref" type="checkbox" checked></div>
+   <div class="prefrow"><label for="autosavePref">Remember recent projects</label><input id="autosavePref" type="checkbox" checked></div>
+  </div>
+  <div class="homecard" style="margin-top:12px"><h3>Rendering approach</h3><p>Anora uses its own optimised real-time rendering configuration based on the bundled WebGL renderer: adaptive resolution, efficient shadow maps, physically based materials, tone mapping and optional depth-of-field post-processing. No Eevee or Cycles engine is bundled.</p></div>
+  <button class="primary" id="savePrefs" style="margin-top:14px">Apply preferences</button>
+ </div>
+</section><canvas id="graph"></canvas>
 <div id="time"><button id="play">Play</button><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">+Key</button><button id="undo">Undo</button><button id="redo">Redo</button></div>
 <div id="stats"></div><div id="tsr"><button data-mode="translate">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="quickkey">◇+</button></div>
 <div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>

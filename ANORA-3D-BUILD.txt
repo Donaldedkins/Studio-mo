@@ -1,0 +1,1 @@
+Anora 3D Android app build. Package: com.anora.three. Version: 1.0.

@@ -3,11 +3,11 @@ android {
     namespace 'com.studio.m0'
     compileSdk 34
     defaultConfig {
-        applicationId 'com.studio.m0'
+        applicationId 'com.anora.three'
         minSdk 24
         targetSdk 34
-        versionCode 3
-        versionName '0.3'
+        versionCode 1
+        versionName '1.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

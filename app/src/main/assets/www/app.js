@@ -22,7 +22,7 @@ const $ = id => document.getElementById(id);
 const deg = THREE.MathUtils.degToRad;
 
 // ---------- renderer and scene ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -149,6 +149,7 @@ const cam = { focal: 35, iso: 100, shutter: 60, f: 2.8, dof: false, focus: 5 };
 const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
 const prefs = Object.assign({quality:'balanced', shadows:true, resolution:'0.8', diagnostics:true, remember:true}, (()=>{try{return JSON.parse(localStorage.getItem('anora.v04.preferences')||'{}')}catch{return {}}})());
 const time = { t: 0, fps: 24, frames: 120, playing: false };
+const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, shadowCatcher: false };
 const state = { tab: 'Solid', selected: null, preview: true, home: true, projectName: 'Untitled Project' };
 const objects = [];
 const ownerOf = new WeakMap();
@@ -986,6 +987,80 @@ async function exportSequence() {
   busy = false;
   await saveBlob(new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), 'frames.zip');
 }
+async function exportMp4() {
+  if (!window.AndroidSaver || typeof AndroidSaver.startVideo !== 'function') {
+    return say('MP4 export requires the Anora Android video encoder.');
+  }
+  const [width,height]=renderConfig.size.split('x').map(Number);
+  const fps=Math.max(1,Math.min(60,Number(renderConfig.fps)||30));
+  const count=Math.min(1800,Math.max(1,Math.round(time.frames)));
+  if (!renderCameraObject()) return say('Add and select a render camera first.');
+  if (await ask(`Render ${count} frames at ${width}×${height}, ${fps} FPS as MP4?`,['Render MP4','Cancel'])!=='Render MP4') return;
+  setPlaying(false);
+  busy=true;
+  hideHelpers();
+  const oldTime=time.t, oldPixelRatio=renderer.getPixelRatio(), oldSize=renderer.getSize(new THREE.Vector2());
+  const oldBackground=scene.background, oldClearAlpha=renderer.getClearAlpha(), oldClearColor=renderer.getClearColor(new THREE.Color()).clone();
+  const shadowRestore=[];
+  let started=false, failed=null;
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(width,height,false);
+    if(renderConfig.shadowCatcher){
+      scene.background=null;
+      renderer.setClearColor(0x000000,1);
+      ground.material=new THREE.ShadowMaterial({opacity:0.65});
+      for(const o of objects) for(const m of materialsOf(o)){shadowRestore.push([m,m.colorWrite]);m.colorWrite=false;}
+    }
+    const bitrate=Math.max(1800000,Math.min(12000000,Math.round(width*height*fps*0.09)));
+    if(!AndroidSaver.startVideo(width,height,fps,bitrate)) throw new Error('Android could not start the MP4 encoder.');
+    started=true;
+    const gl=renderer.getContext();
+    const pixels=new Uint8Array(width*height*4);
+    const samples=renderConfig.motionBlur?[-0.25,0,0.25]:[0];
+    const base64=bytes=>{
+      let binary='';
+      for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
+      return btoa(binary);
+    };
+    for(let frame=0;frame<count;frame++){
+      const accum=new Float32Array(pixels.length);
+      for(const offset of samples){
+        time.t=Math.max(0,Math.min((time.frames-1)/fps,(frame+offset)/fps));
+        applyTime();
+        for(const o of objects) if(o.video?.seeking) await new Promise(resolve=>{
+          const done=()=>resolve();o.video.addEventListener('seeked',done,{once:true});setTimeout(done,700);
+        });
+        objects.forEach(o=>{if(o.video)o.root.material.map.needsUpdate=true;});
+        renderFinalFrame(width,height);
+        gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        for(let p=0;p<pixels.length;p++)accum[p]+=pixels[p]/samples.length;
+      }
+      const finalPixels=new Uint8Array(pixels.length);
+      for(let p=0;p<finalPixels.length;p++)finalPixels[p]=Math.max(0,Math.min(255,Math.round(accum[p])));
+      if(!AndroidSaver.addVideoFrame(base64(finalPixels)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
+      say('Encoding MP4 · '+(frame+1)+' / '+count);
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    if(!AndroidSaver.finishVideo())throw new Error('MP4 finalization failed.');
+    started=false;
+    say('MP4 encoded. Choose a location to save it.');
+  } catch(e) {
+    failed=e;
+    if(started && AndroidSaver.cancelVideo) AndroidSaver.cancelVideo();
+    say('Video render failed: '+(e?.message||e));
+  } finally {
+    time.t=oldTime;applyTime();
+    shadowRestore.forEach(([m,v])=>m.colorWrite=v);
+    if(renderConfig.shadowCatcher){ground.material=groundMat;scene.background=oldBackground;renderer.setClearColor(oldClearColor,oldClearAlpha);}
+    renderer.setPixelRatio(oldPixelRatio);
+    renderer.setSize(oldSize.x,oldSize.y,false);
+    showHelpers();
+    busy=false;
+  }
+  if(!failed) say('MP4 ready. Save it using the Android file picker.');
+}
+
 async function exportGLB() {
   const list = objects.filter(o => o.kind !== 'media' && o.root.visible);
   if (!list.length) return say('Nothing to export');
@@ -1319,10 +1394,18 @@ const pages = {
     title('Active render camera');const list=cameraObjects();
     if(!list.length){note('Rendering is disabled until a camera is added.');button('＋ Add camera',()=>createCamera('Camera'));return;}
     const active=renderCameraObject();panel.append(choose(list.map(c=>[c.id,c.name]),active.id,v=>setRenderCamera(v)));
-    note('Final output always uses this one render camera, not the free viewport.');
+    note('All final output is rendered through this active camera. Camera gizmos and viewport controls are excluded.');
     button('Enter active camera view',()=>cameraView(active));if(activeViewportCameraId!==null)button('Exit camera view',exitCameraView);
-    title('Render output');button('Render still image (1080p)',()=>exportImage(false));button('Shadow catcher PNG',()=>exportImage(true));button('PNG sequence (ZIP)',exportSequence);
-    note('Camera gizmos are hidden from rendered output. MP4 encoding is not available in the current web-only render path.');
+    title('Video output · MP4');
+    note('Frame rate');panel.append(choose([[12,'12 FPS'],[24,'24 FPS'],[25,'25 FPS'],[30,'30 FPS'],[48,'48 FPS'],[60,'60 FPS']],renderConfig.fps,v=>renderConfig.fps=Number(v)));
+    note('Output aspect ratio / resolution');panel.append(choose([['1280x720','16:9 · 720p'],['1920x1080','16:9 · 1080p'],['720x1280','9:16 · 720p'],['1080x1080','1:1 · 1080'],['960x720','4:3 · 720p']],renderConfig.size,v=>renderConfig.size=v));
+    toggle('Motion blur (3 temporal samples)',renderConfig,'motionBlur');
+    toggle('Shadow catcher output',renderConfig,'shadowCatcher');
+    note('Light catcher: not yet supported by Anora’s current WebGL render pipeline. It is intentionally not exposed as a working control.');
+    button('Render animation · MP4',exportMp4,true);
+    note('Video export is limited to 1,800 frames per render. Longer scenes can be rendered in sections.');
+    title('Still and image sequence');
+    button('Render still image (1080p)',()=>exportImage(false));button('Shadow catcher PNG',()=>exportImage(true));button('PNG sequence (ZIP)',exportSequence);
     title('Lighting');note('Use Material mode for environment lighting controls.');
   },
   'Lighting': function() { basePages.Scene(); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }

@@ -101,7 +101,7 @@ body.graph-open #graph{display:block!important;top:54px;height:calc(100% - 54px)
   <button class="primary" id="savePrefs" style="margin-top:14px">Apply preferences</button>
  </div>
 </section><canvas id="graph"></canvas>
-<div id="time"><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">◇+</button><button id="deleteKey">Delete key</button><button id="undo" aria-label="Undo" title="Undo">↶</button><button id="redo" aria-label="Redo" title="Redo">↷</button></div>
+<div id="time"><div id="timeResize"></div><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">◇+</button><button id="deleteKey">Delete key</button><button id="undo" aria-label="Undo" title="Undo">↶</button><button id="redo" aria-label="Redo" title="Redo">↷</button></div>
 <div id="stats"></div><div id="tsr"><button data-mode="translate">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="quickkey">◇+</button></div>
 <div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>
 <script>window.onerror=(m)=>{const e=document.getElementById('msg');e.style.display='block';e.textContent='Error: '+m};</script>

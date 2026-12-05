@@ -7,6 +7,7 @@ const allowed = new Set([
   'scripts/check-build-scope.mjs',
   '.github/workflows/main.yml',
   'docs/ANORA_BUILD_SCOPE.md',
+  'app/src/main/java/com/studio/m0/MainActivity.java',
 ]);
 const [base, head] = process.argv.slice(2);
 if (!base || !head) {

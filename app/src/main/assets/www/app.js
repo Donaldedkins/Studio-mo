@@ -38,42 +38,62 @@ const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 2
 camera.position.set(3, 2.4, 5);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.target.set(0, 0.8, 0);
-// Dedicated scene camera, represented by a visible frustum in the viewport.
-const shotCamera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 200);
-shotCamera.position.set(3, 2.4, 5);
-shotCamera.lookAt(0, 0.8, 0);
-// Camera-shaped scene object: body, lens barrel and a visible view frustum.
-const cameraHelper = new THREE.Group();
-cameraHelper.name = 'Anora Scene Camera';
-const camBody = new THREE.Mesh(new THREE.BoxGeometry(.72,.48,.38), new THREE.MeshStandardMaterial({color:0x252b32,metalness:.72,roughness:.28}));
-camBody.userData.helper = true;
-const camLens = new THREE.Mesh(new THREE.CylinderGeometry(.19,.23,.42,24), new THREE.MeshStandardMaterial({color:0x15191e,metalness:.85,roughness:.18}));
-camLens.rotation.x = Math.PI/2; camLens.position.z = -.36; camLens.userData.helper = true;
-const camGlass = new THREE.Mesh(new THREE.CircleGeometry(.16,24), new THREE.MeshBasicMaterial({color:0x82b7ff}));
-camGlass.position.z = -.59; camGlass.userData.helper = true;
-cameraHelper.add(camBody,camLens,camGlass);
-const frustumPoints = [new THREE.Vector3(-.36,-.24,-.62),new THREE.Vector3(.36,-.24,-.62),new THREE.Vector3(.36,.24,-.62),new THREE.Vector3(-.36,.24,-.62),new THREE.Vector3(-.36,-.24,-.62),new THREE.Vector3(-.95,-.64,-2.4),new THREE.Vector3(.95,-.64,-2.4),new THREE.Vector3(.36,-.24,-.62),new THREE.Vector3(.95,-.64,-2.4),new THREE.Vector3(.95,.64,-2.4),new THREE.Vector3(.36,.24,-.62),new THREE.Vector3(.95,.64,-2.4),new THREE.Vector3(-.95,.64,-2.4),new THREE.Vector3(-.36,.24,-.62),new THREE.Vector3(-.95,.64,-2.4),new THREE.Vector3(-.95,-.64,-2.4)];
-const frustum = new THREE.Line(new THREE.BufferGeometry().setFromPoints(frustumPoints),new THREE.LineBasicMaterial({color:0xffa629}));
-cameraHelper.add(frustum);
-cameraHelper.traverse(x=>{x.userData.helper=true;});
-scene.add(cameraHelper);
-function syncCameraObject(){shotCamera.position.copy(cameraHelper.position);shotCamera.quaternion.copy(cameraHelper.quaternion);}
-let cameraBookmark = null;
-function jumpToShotCamera() {
-  if (!cameraBookmark) cameraBookmark = { position: camera.position.clone(), target: orbit.target.clone() };
-  camera.position.copy(shotCamera.position);
-  camera.quaternion.copy(shotCamera.quaternion);
-  orbit.target.copy(shotCamera.position).add(shotCamera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5));
-  orbit.update();
-  say('Jumped to scene camera view');
+// Camera objects are viewport-only wireframe gizmos; each owns an independent render camera.
+let activeViewportCameraId = null, renderCameraId = null, cameraBookmark = null;
+const cameraDefaults = { focal:35, iso:100, shutter:60, aperture:2.8, dof:false, focus:5 };
+function cameraObjects(){return objects.filter(o=>o.kind==='camera');}
+function selectedCamera(){return state.selected?.kind==='camera'?state.selected:cameraObjects()[0]||null;}
+function renderCameraObject(){return cameraObjects().find(o=>o.id===renderCameraId)||cameraObjects()[0]||null;}
+function makeCameraGizmo(){
+ const root=new THREE.Group();root.name='Camera';
+ const p=[new THREE.Vector3(-.95,-.64,-2.4),new THREE.Vector3(.95,-.64,-2.4),new THREE.Vector3(.95,.64,-2.4),new THREE.Vector3(-.95,.64,-2.4)],origin=new THREE.Vector3(),lines=[];
+ for(const q of p)lines.push(origin.clone(),q.clone());
+ for(let i=0;i<4;i++)lines.push(p[i].clone(),p[(i+1)%4].clone());
+ lines.push(p[0].clone(),p[2].clone(),p[1].clone(),p[3].clone());
+ const wire=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),new THREE.LineBasicMaterial({color:0xffa329}));
+ wire.userData.helper=true;
+ const geo=new THREE.BufferGeometry().setFromPoints([p[3],p[2],new THREE.Vector3(0,1.45,-1.15)]);
+ geo.setIndex([0,1,2]);geo.computeVertexNormals();
+ const marker=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0xffa329,side:THREE.DoubleSide,depthWrite:false}));
+ marker.userData.helper=true;root.add(wire,marker);root.traverse(x=>x.userData.helper=true);return root;
 }
-function leaveShotCameraView() {
-  if (!cameraBookmark) return;
-  camera.position.copy(cameraBookmark.position);
-  orbit.target.copy(cameraBookmark.target);
-  cameraBookmark = null;
-  orbit.update();
-  say('Returned to viewport view');
+function syncCameraObject(){
+ const o=cameraObjects().find(x=>x.id===activeViewportCameraId);if(!o)return;
+ o.root.position.copy(camera.position);o.root.quaternion.copy(camera.quaternion);o.root.updateMatrixWorld(true);
+}
+function cameraView(o){
+ if(!o||o.kind!=='camera')return say('Select a camera first');
+ if(activeViewportCameraId!==null)syncCameraObject();
+ else cameraBookmark={position:camera.position.clone(),quaternion:camera.quaternion.clone(),target:orbit.target.clone()};
+ const pos=o.root.getWorldPosition(new THREE.Vector3()),quat=o.root.getWorldQuaternion(new THREE.Quaternion());
+ camera.position.copy(pos);camera.quaternion.copy(quat);
+ orbit.target.copy(pos).add(new THREE.Vector3(0,0,-1).applyQuaternion(quat).multiplyScalar(5));
+ activeViewportCameraId=o.id;orbit.update();ui();say('Viewing '+o.name);
+}
+function exitCameraView(){
+ if(activeViewportCameraId===null)return say('Already in free viewport view');
+ syncCameraObject();activeViewportCameraId=null;
+ if(cameraBookmark){camera.position.copy(cameraBookmark.position);camera.quaternion.copy(cameraBookmark.quaternion);orbit.target.copy(cameraBookmark.target);cameraBookmark=null;}
+ orbit.update();ui();say('Returned to free viewport');
+}
+function createCamera(name='Camera'){
+ const root=makeCameraGizmo();root.position.copy(camera.position);root.quaternion.copy(camera.quaternion);
+ const o=add(root,'camera',name);o.cameraSettings={...cameraDefaults};o.renderCamera=new THREE.PerspectiveCamera(40,1,.05,200);
+ if(renderCameraId===null)renderCameraId=o.id;select(o);ui();return o;
+}
+function setRenderCamera(id){const o=cameraObjects().find(x=>x.id===Number(id));if(!o)return say('Choose a camera');renderCameraId=o.id;say('Render camera: '+o.name);ui();}
+function prepareRenderCamera(width,height){
+ const o=renderCameraObject();if(!o)throw new Error('Add a camera before rendering');
+ const c=o.renderCamera||(o.renderCamera=new THREE.PerspectiveCamera()),s=o.cameraSettings||cameraDefaults;
+ c.position.copy(o.root.getWorldPosition(new THREE.Vector3()));c.quaternion.copy(o.root.getWorldQuaternion(new THREE.Quaternion()));
+ c.filmGauge=36;c.setFocalLength(s.focal||35);c.aspect=width/height;c.updateProjectionMatrix();
+ renderer.toneMappingExposure=(s.iso/100)*(60/s.shutter)*(2.8/(s.aperture||2.8))**2;
+ return {object:o,camera:c,settings:s};
+}
+function renderFinalFrame(width,height){
+ const {camera:renderCam}=prepareRenderCamera(width,height),hidden=[];
+ for(const o of cameraObjects()){hidden.push([o.root,o.root.visible]);o.root.visible=false;}
+ try{renderer.render(scene,renderCam);}finally{hidden.forEach(([root,visible])=>root.visible=visible);}
 }
 
 const sun = new THREE.DirectionalLight(0xffffff, 2);
@@ -190,11 +210,11 @@ function attach(o) {
 }
 function detach(o) {
   if (state.selected === o) select(null);
-  o.root.removeFromParent();
-  o.video?.pause();
-  o.root.traverse(c => c.geometry?.dispose());
-  objects.splice(objects.indexOf(o), 1);
-  ui();
+  if(o.kind==='camera'){
+    if(activeViewportCameraId===o.id)exitCameraView();
+    if(renderCameraId===o.id)renderCameraId=cameraObjects().find(x=>x!==o)?.id??null;
+  }
+  o.root.removeFromParent();o.video?.pause();o.root.traverse(c=>c.geometry?.dispose());objects.splice(objects.indexOf(o),1);ui();
 }
 function add(root, kind, name) {
   const o = { id: nextId++, root, kind, name: name + ' ' + (nextId - 1), mixer: null, clips: [], clip: 0, mesh: null, video: null };
@@ -888,8 +908,7 @@ async function exportImage(catcher) {
       m.colorWrite = false;
     }
   }
-  applySettings();
-  if (cam.dof && !catcher) composer.render(); else renderer.render(scene, camera);
+  applySettings();renderFinalFrame(1920,1080);
   const blob = await canvasBlob();
   if (catcher) {
     ground.material = groundMat;
@@ -915,7 +934,7 @@ async function exportSequence() {
       setTimeout(r, 1000);
     })));
     objects.forEach(o => { if (o.video) o.root.material.map.needsUpdate = true; });
-    renderFrame();
+    renderFinalFrame(1280,720);
     files['frame_' + String(i).padStart(4, '0') + '.png'] = new Uint8Array(await (await canvasBlob()).arrayBuffer());
     say('Rendering ' + (i + 1) + '/' + count);
     await new Promise(r => setTimeout(r));
@@ -1019,7 +1038,7 @@ const basePages = {
     for (const t of ['Cube', 'Sphere', 'Cylinder', 'Cone', 'Torus', 'Prism', 'Plane']) button(t, () => primitive(t));
     button('3D file…', () => pickFiles(true, importModel));
     button('Image plane…', () => pickFiles(false, importImage));
-    button('Video plane…', () => pickFiles(false, importVideo));
+    button('Video plane…', () => pickFiles(false, importVideo));button('＋ Camera',()=>createCamera('Camera'));
     note('For .gltf or .obj, select the model together with its .bin, .mtl and textures.');
     title('Objects');
     for (const o of objects) button(o.name + (o.root.visible ? '' : ' (hidden)'), () => select(o), o === state.selected);
@@ -1121,23 +1140,17 @@ const basePages = {
     toggle('Ground plane', ground, 'visible');
   },
   Camera() {
-    title('Scene camera');
-    toggle('Show camera object', cameraHelper, 'visible');
-    button('Jump to camera view', jumpToShotCamera);
-    button('Exit camera view', leaveShotCameraView);
-    button('Jump in', () => { if (cameraBookmark) { shotCamera.position.add(shotCamera.getWorldDirection(new THREE.Vector3()).multiplyScalar(0.45)); syncCameraObject(); jumpToShotCamera(); } else { orbit.dollyIn(1.35); orbit.update(); } });
-    button('Jump out', () => { if (cameraBookmark) { shotCamera.position.add(shotCamera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-0.45)); syncCameraObject(); jumpToShotCamera(); } else { orbit.dollyOut(1.35); orbit.update(); } });
-    note('The camera frustum is visible in the 3D viewport. Jump in/out changes the viewport distance.');
-    note('Tap an object while on this tab to focus on it.');
-    slider('Focal length (mm) / zoom', cam, 'focal', 14, 200, 1);
-    title('Exposure');
-    slider('ISO', cam, 'iso', 50, 1600, 50);
-    slider('Shutter (1/x s)', cam, 'shutter', 15, 500, 5);
-    slider('Aperture f/', cam, 'f', 1.4, 16, 0.1);
-    title('Depth of field');
-    toggle('Depth of field', cam, 'dof');
-    slider('Focus distance', cam, 'focus', 0.5, 20, 0.1);
-    note('Aperture changes blur. Shutter changes brightness only (no motion blur).');
+    title('Cameras');button('＋ Add camera',()=>createCamera('Camera'));
+    const list=cameraObjects();if(!list.length){note('No cameras in this scene.');return;}
+    const o=selectedCamera();for(const c of list)button((c.id===renderCameraId?'★ ':'')+c.name,()=>select(c),c===o);
+    if(!o)return;title('Camera view');button(activeViewportCameraId===o.id?'Currently in this view':'Enter camera view',()=>cameraView(o));
+    if(activeViewportCameraId!==null)button('Exit to free viewport',exitCameraView);
+    button('Set as render camera',()=>setRenderCamera(o.id),renderCameraId===o.id);button('Delete camera',()=>remove(o));
+    const s=o.cameraSettings||(o.cameraSettings={...cameraDefaults});
+    title('Lens');slider('Focal length (mm)',s,'focal',14,200,1);
+    title('Exposure');slider('ISO',s,'iso',50,1600,50);slider('Shutter (1/x s)',s,'shutter',15,500,5);slider('Aperture f/',s,'aperture',1.4,16,.1);
+    title('Depth of field');toggle('Depth of field',s,'dof');slider('Focus distance',s,'focus',.5,20,.1);
+    note('Camera gizmos are viewport-only guides and are hidden from final renders.');
   },
   Animate() {
     title('Key target');
@@ -1232,14 +1245,14 @@ const pages = {
   },
   'Animation': basePages.Animate,
   'Render': function() {
-    title('Render output');
-    button('Render still image (1080p)', () => exportImage(false));
-    button('Shadow catcher PNG', () => exportImage(true));
-    button('PNG sequence (ZIP)', exportSequence);
-    button('Export model (GLB)', exportGLB);
-    title('Lighting and camera');
-    note('Use Material mode for environment lighting controls.');
-    note('Still rendering and GLB export are available. Render queue, advanced passes and final render settings are still in development.');
+    title('Active render camera');const list=cameraObjects();
+    if(!list.length){note('Rendering is disabled until a camera is added.');button('＋ Add camera',()=>createCamera('Camera'));return;}
+    const active=renderCameraObject();panel.append(choose(list.map(c=>[c.id,c.name]),active.id,v=>setRenderCamera(v)));
+    note('Final output always uses this one render camera, not the free viewport.');
+    button('Enter active camera view',()=>cameraView(active));if(activeViewportCameraId!==null)button('Exit camera view',exitCameraView);
+    title('Render output');button('Render still image (1080p)',()=>exportImage(false));button('Shadow catcher PNG',()=>exportImage(true));button('PNG sequence (ZIP)',exportSequence);
+    note('Camera gizmos are hidden from rendered output. MP4 encoding is not available in the current web-only render path.');
+    title('Lighting');note('Use Material mode for environment lighting controls.');
   },
   'Lighting': function() { basePages.Scene(); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
 };
@@ -1357,8 +1370,10 @@ function writeProjects(items) {
 function projectSnapshot() {
   return {
     format:'anora-project', version:4, name:state.projectName, savedAt:new Date().toISOString(),
-    settings:{light:{...light},camera:{...cam},environment:{...env},time:{t:time.t,fps:time.fps,frames:time.frames}},
-    objects:objects.filter(o=>o.kind==='prim' && o.mesh).map(o=>({
+    settings:{light:{...light},camera:{...cam},environment:{...env},time:{t:time.t,fps:time.fps,frames:time.frames},renderCameraId},
+    objects:objects.filter(o=>(o.kind==='prim'&&o.mesh)||o.kind==='camera').map(o=>o.kind==='camera'?({
+      kind:'camera',name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),cameraSettings:{...(o.cameraSettings||cameraDefaults)}
+    }):({
       kind:'prim',name:o.name,mesh:M.clone(o.mesh),
       position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
       material: {color:o.root.material.color?.getHex?.() ?? 0xc8c8c8,roughness:o.root.material.roughness ?? .4,metalness:o.root.material.metalness ?? 0}
@@ -1381,10 +1396,12 @@ async function saveAnoraProject(download=true) {
 }
 function restoreProject(data) {
   if (!data || data.format!=='anora-project' || !Array.isArray(data.objects)) throw new Error('This is not a valid Anora project file');
-  for (const o of [...objects]) if (o.kind !== 'camera') detach(o);
+  for (const o of [...objects]) detach(o);
+  renderCameraId=null;activeViewportCameraId=null;cameraBookmark=null;
   history.done.length=0; history.undone.length=0;
   const restored = [];
   for (const item of data.objects) {
+    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);c.cameraSettings={...cameraDefaults,...item.cameraSettings};restored.push(c);continue;}
     const material=newMaterial();
     if(item.material){material.color.setHex(item.material.color);material.roughness=item.material.roughness;material.metalness=item.material.metalness;}
     const built=shape(item.mesh,material);
@@ -1395,10 +1412,11 @@ function restoreProject(data) {
     o.root.scale.fromArray(item.scale||[1,1,1]);
     restored.push(o);
   }
-  if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});}
+  if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});if(data.settings.renderCameraId!==undefined)renderCameraId=data.settings.renderCameraId;}
   state.projectName=data.name||'Imported Project';
   // The permanent scene camera is not project content; an empty project still needs a starter mesh.
-  if(!restored.length) restored.push(primitive('Cube'));
+  if(!cameraObjects().length)createCamera('Camera');
+  if(!restored.some(o=>o.kind==='prim'))restored.push(primitive('Cube'));
   select(restored[0]); applySettings(); editorView(); say('Opened '+state.projectName);
 }
 function renderRecentProjects() {
@@ -1502,9 +1520,9 @@ function stats(now) {
 // Never block the Android WebView startup on an optional HDR environment asset.
 // The editor and scene must become usable even when HDR loading is slow or unavailable.
 // Register the camera rig as a genuine scene object so it can be selected, transformed and keyed.
-cameraHelper.position.copy(shotCamera.position);
-cameraHelper.quaternion.copy(shotCamera.quaternion);
-const cameraSceneObject = add(cameraHelper, 'camera', 'Camera');
+const cameraSceneObject=createCamera('Camera');
+cameraSceneObject.root.position.set(3,2.4,5);cameraSceneObject.root.lookAt(0,.8,0);cameraSceneObject.root.updateMatrixWorld(true);
+renderCameraId=cameraSceneObject.id;
 history.done.length = 0;
 screenSize();
 let last = performance.now();
@@ -1522,8 +1540,7 @@ renderer.setAnimationLoop(now => {
     syncTimeline();
     if (graph.on) drawGraph();
   }
-  orbit.update();
-  renderFrame();
+  orbit.update();syncCameraObject();renderFrame();
 });
 builtinEnvironment('studio').catch(e => say('Studio environment unavailable; using default lighting.'));
 window.studio = { objects, state, time, tracks, cam, select, primitive, booleanWith, addKey, setTime, undo, redo, editor, gizmo, camera, history, M };

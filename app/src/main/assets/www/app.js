@@ -1281,6 +1281,7 @@ function restoreProject(data) {
   if (!data || data.format!=='anora-project' || !Array.isArray(data.objects)) throw new Error('This is not a valid Anora project file');
   for (const o of [...objects]) if (o.kind !== 'camera') detach(o);
   history.done.length=0; history.undone.length=0;
+  const restored = [];
   for (const item of data.objects) {
     const material=newMaterial();
     if(item.material){material.color.setHex(item.material.color);material.roughness=item.material.roughness;material.metalness=item.material.metalness;}
@@ -1290,11 +1291,13 @@ function restoreProject(data) {
     o.root.position.fromArray(item.position||[0,0,0]);
     o.root.rotation.fromArray(item.rotation||[0,0,0]);
     o.root.scale.fromArray(item.scale||[1,1,1]);
+    restored.push(o);
   }
   if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});}
   state.projectName=data.name||'Imported Project';
-  if(!objects.length) primitive('Cube');
-  select(objects[0]||null); applySettings(); editorView(); say('Opened '+state.projectName);
+  // The permanent scene camera is not project content; an empty project still needs a starter mesh.
+  if(!restored.length) restored.push(primitive('Cube'));
+  select(restored[0]); applySettings(); editorView(); say('Opened '+state.projectName);
 }
 function renderRecentProjects() {
   const host=$('recentProjects'); host.replaceChildren();

@@ -12,7 +12,7 @@ if (!base || !head) {
   console.error('Usage: node scripts/check-build-scope.mjs <base-sha> <head-sha>');
   process.exit(2);
 }
-const changed = execFileSync('git', ['diff', '--name-only', base, head], { encoding: 'utf8' }).trim().split(/\\r?\\n/).filter(Boolean);
+const changed = execFileSync('git', ['diff', '--name-only', base, head], { encoding: 'utf8' }).trim().split(/\r?\n/).filter(Boolean);
 const rejected = changed.filter(path => !allowed.has(path));
 console.log('Changed paths:', changed.length ? changed.join(', ') : '(none)');
 if (rejected.length) {

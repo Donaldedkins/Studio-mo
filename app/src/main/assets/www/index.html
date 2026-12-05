@@ -93,7 +93,7 @@ body:not(.graph-open) #view{bottom:76px!important}
 
 /* Build 59: compact, draggable animation drawer and compact numeric controls. */
 :root{--timeline-height:44px}
-#time{height:var(--timeline-height)!important;min-height:44px!important;bottom:0!important;padding:18px 10px 5px!important;gap:5px!important;align-items:center!important;flex-wrap:nowrap!important;overflow:hidden!important;touch-action:pan-y;cursor:ns-resize}
+#time{height:var(--timeline-height)!important;min-height:44px!important;bottom:0!important;padding:18px 10px 5px!important;gap:5px!important;align-items:center!important;flex-wrap:nowrap!important;overflow:hidden!important;touch-action:none;cursor:ns-resize}
 #timeResize{display:none!important}
 #timeGrip{position:absolute;top:2px;left:0;right:0;height:14px;display:flex;align-items:center;justify-content:center;z-index:22;pointer-events:none}
 #timeToggle{pointer-events:auto;min-width:42px!important;width:42px;height:14px;padding:0!important;border:0!important;background:transparent!important;color:var(--accent)!important;font-size:15px!important;line-height:12px;touch-action:manipulation}
@@ -104,7 +104,6 @@ body:not(.graph-open) #view{bottom:76px!important}
 #keystrip .keylane{height:16px!important;min-height:16px!important}
 #keystrip .keytick{height:12px!important;width:7px!important;top:1px!important}
 #keystrip .keytick.selected{height:15px!important;width:10px!important}
-body.timeline-expanded #time{--timeline-height:112px}
 body.timeline-expanded #keystrip{display:block!important}
 body.timeline-expanded #scrub,body.timeline-expanded #frame{display:block}
 body.timeline-expanded #timeToggle{transform:rotate(180deg)}

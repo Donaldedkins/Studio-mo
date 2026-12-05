@@ -42,8 +42,22 @@ orbit.target.set(0, 0.8, 0);
 const shotCamera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 200);
 shotCamera.position.set(3, 2.4, 5);
 shotCamera.lookAt(0, 0.8, 0);
-const cameraHelper = new THREE.CameraHelper(shotCamera);
+// Camera-shaped scene object: body, lens barrel and a visible view frustum.
+const cameraHelper = new THREE.Group();
+cameraHelper.name = 'Anora Scene Camera';
+const camBody = new THREE.Mesh(new THREE.BoxGeometry(.72,.48,.38), new THREE.MeshStandardMaterial({color:0x252b32,metalness:.72,roughness:.28}));
+camBody.userData.helper = true;
+const camLens = new THREE.Mesh(new THREE.CylinderGeometry(.19,.23,.42,24), new THREE.MeshStandardMaterial({color:0x15191e,metalness:.85,roughness:.18}));
+camLens.rotation.x = Math.PI/2; camLens.position.z = -.36; camLens.userData.helper = true;
+const camGlass = new THREE.Mesh(new THREE.CircleGeometry(.16,24), new THREE.MeshBasicMaterial({color:0x82b7ff}));
+camGlass.position.z = -.59; camGlass.userData.helper = true;
+cameraHelper.add(camBody,camLens,camGlass);
+const frustumPoints = [new THREE.Vector3(-.36,-.24,-.62),new THREE.Vector3(.36,-.24,-.62),new THREE.Vector3(.36,.24,-.62),new THREE.Vector3(-.36,.24,-.62),new THREE.Vector3(-.36,-.24,-.62),new THREE.Vector3(-.95,-.64,-2.4),new THREE.Vector3(.95,-.64,-2.4),new THREE.Vector3(.36,-.24,-.62),new THREE.Vector3(.95,-.64,-2.4),new THREE.Vector3(.95,.64,-2.4),new THREE.Vector3(.36,.24,-.62),new THREE.Vector3(.95,.64,-2.4),new THREE.Vector3(-.95,.64,-2.4),new THREE.Vector3(-.36,.24,-.62),new THREE.Vector3(-.95,.64,-2.4),new THREE.Vector3(-.95,-.64,-2.4)];
+const frustum = new THREE.Line(new THREE.BufferGeometry().setFromPoints(frustumPoints),new THREE.LineBasicMaterial({color:0xffa629}));
+cameraHelper.add(frustum);
+cameraHelper.traverse(x=>{x.userData.helper=true;});
 scene.add(cameraHelper);
+function syncCameraObject(){cameraHelper.position.copy(shotCamera.position);cameraHelper.quaternion.copy(shotCamera.quaternion);}
 let cameraBookmark = null;
 function jumpToShotCamera() {
   if (!cameraBookmark) cameraBookmark = { position: camera.position.clone(), target: orbit.target.clone() };
@@ -482,7 +496,9 @@ function upgradeMaterials(o) {
 
 // ---------- animation ----------
 const channels = {
-  object: ['px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz'],
+  // Object rotation is stored as a quaternion, never as three independently
+  // evaluated Euler curves. This prevents coupled-axis drift and gimbal artefacts.
+  object: ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'sx', 'sy', 'sz'],
   camera: ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'focal', 'focus'],
   light: ['az', 'el', 'power'],
 };
@@ -494,6 +510,7 @@ function readChannel(owner, c) {
   }
   if (owner === 'light') return light[c];
   const o = objects.find(x => x.id === +owner);
+  if (c[0] === 'q') return o.root.quaternion[c[1]];
   return o.root[part[c[0]]][c[1]];
 }
 function writeChannel(owner, c, v) {
@@ -503,7 +520,7 @@ function writeChannel(owner, c, v) {
   } else if (owner === 'light') light[c] = v;
   else {
     const o = objects.find(x => x.id === +owner);
-    if (o) o.root[part[c[0]]][c[1]] = v;
+    if (o) { if (c[0] === 'q') o.root.quaternion[c[1]] = v; else o.root[part[c[0]]][c[1]] = v; }
   }
 }
 let keyTarget = 'object';
@@ -515,6 +532,19 @@ function addKey() {
   say('Keyframe added for ' + (keyTarget === 'object' ? state.selected.name : keyTarget));
   drawGraph();
 }
+let selectedTimelineKey = null;
+function deleteSelectedTimelineKey() {
+  if (!selectedTimelineKey) return deleteKeyHere();
+  const {owner,channel,key} = selectedTimelineKey;
+  const list = tracks[owner]?.[channel];
+  if (!list) return;
+  const i = list.indexOf(key);
+  if (i >= 0) list.splice(i,1);
+  if (!list.length) delete tracks[owner][channel];
+  if (!Object.keys(tracks[owner]||{}).length) delete tracks[owner];
+  selectedTimelineKey = null; graph.key = null;
+  applyTime(); drawTimeline(); drawGraph(); say('Selected keyframe deleted');
+}
 function deleteKeyHere() {
   const set = tracks[ownerId()];
   if (!set) return;
@@ -525,9 +555,20 @@ function deleteKeyHere() {
   graph.key = null;
   drawGraph();
 }
+function evaluateObjectQuaternion(set,t,o) {
+  const qx=set.qx||[], qy=set.qy||[], qz=set.qz||[], qw=set.qw||[];
+  if(!qx.length) return null;
+  const at=(list,time)=>list.find(k=>Math.abs(k.t-time)<1e-5)?.v;
+  const make=k=>new THREE.Quaternion(at(qx,k.t),at(qy,k.t),at(qz,k.t),at(qw,k.t)).normalize();
+  if(t<=qx[0].t) return make(qx[0]);
+  if(t>=qx[qx.length-1].t) return make(qx[qx.length-1]);
+  let i=0;while(qx[i+1].t<=t)i++;
+  const a=qx[i],b=qx[i+1],u=(t-a.t)/(b.t-a.t||1),qa=make(a),qb=make(b);
+  if(qa.dot(qb)<0) qb.set(-qb.x,-qb.y,-qb.z,-qb.w);
+  return qa.slerp(qb,u).normalize();
+}
 function applyTime() {
-  // Apply object transforms as grouped TRS values. Setting Euler components one
-  // by one repeatedly synchronises through the quaternion and can cause axis drift.
+  // Position and scale use scalar channels; rotation uses quaternion SLERP.
   for (const owner in tracks) {
     const set = tracks[owner];
     if (owner !== 'camera' && owner !== 'light') {
@@ -538,8 +579,12 @@ function applyTime() {
         if (px!==null) o.root.position.x=px;
         if (py!==null) o.root.position.y=py;
         if (pz!==null) o.root.position.z=pz;
-        const rx=value('rx'), ry=value('ry'), rz=value('rz');
-        if (rx!==null || ry!==null || rz!==null) o.root.rotation.set(rx===null?o.root.rotation.x:rx, ry===null?o.root.rotation.y:ry, rz===null?o.root.rotation.z:rz, o.root.rotation.order);
+        const q=evaluateObjectQuaternion(set,time.t,o);
+        if(q) o.root.quaternion.copy(q);
+        else {
+          const rx=value('rx'), ry=value('ry'), rz=value('rz');
+          if (rx!==null || ry!==null || rz!==null) o.root.rotation.set(rx===null?o.root.rotation.x:rx, ry===null?o.root.rotation.y:ry, rz===null?o.root.rotation.z:rz, o.root.rotation.order);
+        }
         const sx=value('sx'), sy=value('sy'), sz=value('sz');
         if (sx!==null) o.root.scale.x=sx;
         if (sy!==null) o.root.scale.y=sy;
@@ -573,6 +618,7 @@ function setTime(t) {
   applyTime();
   syncTimeline();
   drawGraph();
+  drawTimeline();
 }
 function syncTimeline() {
   $('scrub').max = time.frames;
@@ -582,6 +628,20 @@ function syncTimeline() {
 $('play').onclick = () => setPlaying(!time.playing);
 $('scrub').oninput = e => { if (time.playing) setPlaying(false); setTime(e.target.value / time.fps); };
 $('key').onclick = addKey;
+$('deleteKey').onclick = deleteSelectedTimelineKey;
+function drawTimeline(){
+  const strip=$('keystrip'); if(!strip)return;
+  strip.replaceChildren();
+  const owner=ownerId(),set=tracks[owner]||{},total=time.frames/time.fps;
+  for(const channel of Object.keys(set)) for(const key of set[channel]){
+    const mark=document.createElement('button');
+    mark.className='keytick'+(selectedTimelineKey?.key===key?' selected':'');
+    mark.style.left=(Math.max(0,Math.min(1,key.t/total))*100)+'%';
+    mark.title=channel+' · frame '+Math.round(key.t*time.fps);
+    mark.onclick=()=>{selectedTimelineKey={owner,channel,key};graph.channel=channel;graph.key=key;setTime(key.t);drawTimeline();drawGraph();};
+    strip.append(mark);
+  }
+}
 
 // ---------- graph editor ----------
 const graph = { on: false, channel: '', key: null, drag: null, map: null };
@@ -715,6 +775,7 @@ function applySettings() {
   sun.shadow.radius = light.soft;
 }
 function renderFrame() {
+  syncCameraObject();
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
 }
@@ -954,8 +1015,8 @@ const basePages = {
     toggle('Show camera object', cameraHelper, 'visible');
     button('Jump to camera view', jumpToShotCamera);
     button('Exit camera view', leaveShotCameraView);
-    button('Jump in', () => { orbit.dollyIn(1.25); orbit.update(); });
-    button('Jump out', () => { orbit.dollyOut(1.25); orbit.update(); });
+    button('Jump in', () => { if (cameraBookmark) { shotCamera.position.add(shotCamera.getWorldDirection(new THREE.Vector3()).multiplyScalar(0.45)); syncCameraObject(); jumpToShotCamera(); } else { orbit.dollyIn(1.35); orbit.update(); } });
+    button('Jump out', () => { if (cameraBookmark) { shotCamera.position.add(shotCamera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-0.45)); syncCameraObject(); jumpToShotCamera(); } else { orbit.dollyOut(1.35); orbit.update(); } });
     note('The camera frustum is visible in the 3D viewport. Jump in/out changes the viewport distance.');
     note('Tap an object while on this tab to focus on it.');
     slider('Focal length (mm) / zoom', cam, 'focal', 14, 200, 1);
@@ -976,7 +1037,8 @@ const basePages = {
       ui();
     });
     button('+ Keyframe', addKey);
-    button('Delete key here', deleteKeyHere);
+    button('Delete selected key', deleteSelectedTimelineKey);
+    button('Delete keys at current frame', deleteKeyHere);
     slider('Length (frames)', time, 'frames', 24, Math.max(600, time.frames), 1, syncTimeline);
     title('Animation editors');
     button(graph.on ? 'Show timeline' : 'Open graph editor', () => { graph.on = !graph.on; ui(); }, graph.on);
@@ -1068,7 +1130,22 @@ for (const name of Object.keys(pages)) {
     ui();
   };
   $('tabs').append(b);
+  $('modeSelect').add(new Option(name,name));
 }
+$('modeSelect').onchange=e=>{state.tab=e.target.value;panel.hidden=false;panel.scrollTop=0;ui();};
+for(const b of $('quickModes').children)b.onclick=()=>{state.tab=b.dataset.quick;panel.hidden=false;ui();};
+function renderScenePanel(){
+  const host=$('sceneObjects');host.replaceChildren();
+  for(const o of objects){
+    const b=document.createElement('button');b.textContent=(o===state.selected?'▣ ':'□ ')+o.name+(o.root.visible?'':'  (hidden)');
+    b.className=o===state.selected?'on':'';
+    b.onclick=()=>{select(o);};host.append(b);
+  }
+  if(!objects.length){const n=document.createElement('div');n.textContent='No objects yet';n.style.color='#8290a2';host.append(n);}
+}
+$('sceneAddCube').onclick=()=>primitive('Cube');
+$('sceneAddSphere').onclick=()=>primitive('Sphere');
+$('sceneImport').onclick=()=>pickFiles(true,importModel);
 function ui() {
   const scroll = panel.scrollTop;
   if (editor.o && (state.tab !== 'Edit / Modelling' || editor.o !== state.selected)) {
@@ -1078,11 +1155,15 @@ function ui() {
   syncPreview();
   panel.replaceChildren();
   for (const b of $('tabs').children) b.className = b.textContent === state.tab ? 'on' : '';
+  $('modeSelect').value=state.tab;
+  for(const b of $('quickModes').children)b.classList.toggle('on',b.dataset.quick===state.tab);
   pages[state.tab]();
+  renderScenePanel();
   panel.scrollTop = scroll;
   document.body.classList.toggle('nopanel', panel.hidden);
   for (const b of $('tsr').children) b.className = b.dataset.mode === gizmo.mode ? 'on' : '';
   syncTimeline();
+  drawTimeline();
   $('time').style.display = graph.on ? 'none' : 'flex';
   $('graph').style.bottom = graph.on ? '0' : '154px';
   $('graph').style.height = graph.on ? '154px' : '34%';

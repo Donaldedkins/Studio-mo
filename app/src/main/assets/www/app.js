@@ -38,6 +38,29 @@ const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 2
 camera.position.set(3, 2.4, 5);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.target.set(0, 0.8, 0);
+// Dedicated scene camera, represented by a visible frustum in the viewport.
+const shotCamera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 200);
+shotCamera.position.set(3, 2.4, 5);
+shotCamera.lookAt(0, 0.8, 0);
+const cameraHelper = new THREE.CameraHelper(shotCamera);
+scene.add(cameraHelper);
+let cameraBookmark = null;
+function jumpToShotCamera() {
+  if (!cameraBookmark) cameraBookmark = { position: camera.position.clone(), target: orbit.target.clone() };
+  camera.position.copy(shotCamera.position);
+  camera.quaternion.copy(shotCamera.quaternion);
+  orbit.target.copy(shotCamera.position).add(shotCamera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5));
+  orbit.update();
+  say('Jumped to scene camera view');
+}
+function leaveShotCameraView() {
+  if (!cameraBookmark) return;
+  camera.position.copy(cameraBookmark.position);
+  orbit.target.copy(cameraBookmark.target);
+  cameraBookmark = null;
+  orbit.update();
+  say('Returned to viewport view');
+}
 
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.castShadow = true;
@@ -927,6 +950,13 @@ const basePages = {
     toggle('Ground plane', ground, 'visible');
   },
   Camera() {
+    title('Scene camera');
+    toggle('Show camera object', cameraHelper, 'visible');
+    button('Jump to camera view', jumpToShotCamera);
+    button('Exit camera view', leaveShotCameraView);
+    button('Jump in', () => { orbit.dollyIn(1.25); orbit.update(); });
+    button('Jump out', () => { orbit.dollyOut(1.25); orbit.update(); });
+    note('The camera frustum is visible in the 3D viewport. Jump in/out changes the viewport distance.');
     note('Tap an object while on this tab to focus on it.');
     slider('Focal length (mm) / zoom', cam, 'focal', 14, 200, 1);
     title('Exposure');

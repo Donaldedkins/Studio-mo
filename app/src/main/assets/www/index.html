@@ -71,6 +71,25 @@ body.graph-open #graph{display:block!important;top:54px;height:calc(100% - 54px)
 .range-value{min-width:48px;text-align:center;color:var(--accent2);font-variant-numeric:tabular-nums;border:1px solid #3b4655;border-radius:5px;padding:3px 4px}
 .range-value input{width:100%;min-width:0;background:#101820;color:var(--ink);border:0;text-align:center;font:inherit}
 @media(max-width:620px){#time{padding:8px}#timeResize{top:-7px;height:14px}.range-step{width:21px}}
+
+/* Animation workspace: compact key strip and graph docked above it, never full-screen. */
+#time{height:76px!important;min-height:76px!important;bottom:0!important;padding:7px 10px!important;gap:6px!important;align-items:center!important;flex-wrap:nowrap!important}
+#time:before{display:none!important}
+#timeResize{display:none!important}
+#keystrip{position:absolute!important;left:10px!important;right:10px!important;top:5px!important;height:13px!important;min-height:13px!important;max-height:13px!important;border:1px solid #394755!important;overflow:hidden!important;display:block!important}
+#keystrip .keylane{position:relative!important;height:11px!important;min-height:11px!important;border:0!important}
+#keystrip .keylane-label{display:none!important}
+#keystrip .keytick{width:7px!important;height:7px!important;min-width:0!important;padding:0!important;border-radius:2px!important;top:1px!important}
+#keystrip .keytick.selected{width:9px!important;height:9px!important}
+#play,#key,#deleteKey,#undo,#redo{margin-top:17px!important;min-width:34px!important;padding:5px 7px!important}
+#scrub{margin-top:17px!important;min-width:48px!important}
+#frame{margin-top:17px!important;min-width:42px!important;font-size:10px!important}
+#graph{display:none;position:fixed!important;left:0!important;right:0!important;top:auto!important;bottom:76px!important;height:112px!important;z-index:15!important;background:#111720f5!important;border-top:1px solid var(--line)!important}
+body.graph-open #time{display:flex!important}
+body.graph-open #graph{display:block!important;top:auto!important;bottom:76px!important;height:112px!important}
+body.graph-open #view{bottom:188px!important}
+body:not(.graph-open) #view{bottom:76px!important}
+
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body class="atHome">
@@ -107,20 +126,3 @@ body.graph-open #graph{display:block!important;top:54px;height:calc(100% - 54px)
 <script>window.onerror=(m)=>{const e=document.getElementById('msg');e.style.display='block';e.textContent='Error: '+m};</script>
 <script type="module" src="./app.js"></script>
 </body></html>
-/* Animation workspace: compact key strip and graph docked above it, never full-screen. */
-#time{height:76px!important;min-height:76px!important;bottom:0!important;padding:7px 10px!important;gap:6px!important;align-items:center!important;flex-wrap:nowrap!important}
-#time:before{display:none!important}
-#timeResize{display:none!important}
-#keystrip{position:absolute!important;left:10px!important;right:10px!important;top:5px!important;height:13px!important;min-height:13px!important;max-height:13px!important;border:1px solid #394755!important;overflow:hidden!important;display:block!important}
-#keystrip .keylane{position:relative!important;height:11px!important;min-height:11px!important;border:0!important}
-#keystrip .keylane-label{display:none!important}
-#keystrip .keytick{width:7px!important;height:7px!important;min-width:0!important;padding:0!important;border-radius:2px!important;top:1px!important}
-#keystrip .keytick.selected{width:9px!important;height:9px!important}
-#play,#key,#deleteKey,#undo,#redo{margin-top:17px!important;min-width:34px!important;padding:5px 7px!important}
-#scrub{margin-top:17px!important;min-width:48px!important}
-#frame{margin-top:17px!important;min-width:42px!important;font-size:10px!important}
-#graph{display:none;position:fixed!important;left:0!important;right:0!important;top:auto!important;bottom:76px!important;height:112px!important;z-index:15!important;background:#111720f5!important;border-top:1px solid var(--line)!important}
-body.graph-open #time{display:flex!important}
-body.graph-open #graph{display:block!important;top:auto!important;bottom:76px!important;height:112px!important}
-body.graph-open #view{bottom:188px!important}
-body:not(.graph-open) #view{bottom:76px!important}

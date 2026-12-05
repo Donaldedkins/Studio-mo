@@ -972,13 +972,13 @@ function slider(text, obj, key, min, max, step, after) {
     b.addEventListener('contextmenu', e => e.preventDefault());
     row.append(b); return b;
   };
-  makeStep('−', -1, 'Decrease (hold to repeat)');
+  makeStep('▼', -1, 'Decrease (hold to repeat)');
   const valueButton = document.createElement('button');
   valueButton.type = 'button'; valueButton.className = 'numeric-value';
   valueButton.title = 'Tap to enter a number';
   valueButton.onclick = () => openNumericPad(obj, key, min, max, step, show, after);
   row.append(valueButton);
-  makeStep('+', 1, 'Increase (hold to repeat)');
+  makeStep('▲', 1, 'Increase (hold to repeat)');
   label.append(row); show();
 }
 function openNumericPad(obj, key, min, max, step, refresh, after) {

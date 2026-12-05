@@ -1,10 +1,11 @@
 # Anora incremental build scope policy
 
 ## Current approved task
-Animation property-channel correction only.
+Animation property-channel correction and compact graph/timeline workspace only.
 
 ## Allowed changed paths
 - app/src/main/assets/www/app.js
+- app/src/main/assets/www/index.html
 - app/src/main/assets/www/anim.js
 - tests/animation.test.mjs
 - scripts/check-build-scope.mjs
@@ -16,7 +17,7 @@ Do not modify unless a future task explicitly approves the exact paths:
 - app/src/main/java/**
 - app/src/main/res/**
 - app/build.gradle, settings.gradle, Gradle wrapper and dependency files
-- app/src/main/assets/www/index.html and styles.css
+- styles.css
 - mesh.js, editor.js, project/import/export modules
 - Android manifest, signing, SDK, native bridges or release configuration
 

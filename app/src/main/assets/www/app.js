@@ -530,7 +530,7 @@ function addKey() {
   if (!owner) return say('Select an object, or set Key target to camera or light');
   for (const c of channels[keyTarget]) setKey(owner, c, time.t, readChannel(owner, c));
   say('Keyframe added for ' + (keyTarget === 'object' ? state.selected.name : keyTarget));
-  drawGraph();
+  drawTimeline(); drawGraph();
 }
 let selectedTimelineKey = null;
 function deleteSelectedTimelineKey() {
@@ -552,8 +552,8 @@ function deleteKeyHere() {
     set[c] = set[c].filter(k => Math.abs(k.t - time.t) > 0.5 / time.fps);
     if (!set[c].length) delete set[c];
   }
-  graph.key = null;
-  drawGraph();
+  graph.key = null; selectedTimelineKey=null;
+  drawTimeline(); drawGraph();
 }
 function evaluateObjectQuaternion(set,t,o) {
   const qx=set.qx||[], qy=set.qy||[], qz=set.qz||[], qw=set.qw||[];

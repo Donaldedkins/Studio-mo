@@ -2,6 +2,20 @@
 export const tracks = {};
 export const EASE = [0.42, 0, 0.58, 1];
 
+// Independent property keying sets; changing groups never clears other curves.
+export const channelGroups = {
+  object: { transform: ['px', 'py', 'pz'], rotation: ['rx', 'ry', 'rz'], scale: ['sx', 'sy', 'sz'] },
+  camera: { transform: ['px', 'py', 'pz'], aim: ['tx', 'ty', 'tz'], lens: ['focal', 'focus'] },
+  light: { lighting: ['az', 'el', 'power'] },
+};
+export function channelsForGroup(target, group) {
+  return channelGroups[target]?.[group] || [];
+}
+export function groupForChannel(target, channel) {
+  const groups = channelGroups[target] || {};
+  return Object.keys(groups).find(group => groups[group].includes(channel)) || '';
+}
+
 export function setKey(owner, channel, t, v) {
   const list = ((tracks[owner] ||= {})[channel] ||= []);
   const old = list.find(k => Math.abs(k.t - t) < 1e-4);

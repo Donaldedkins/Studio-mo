@@ -57,7 +57,7 @@ const frustum = new THREE.Line(new THREE.BufferGeometry().setFromPoints(frustumP
 cameraHelper.add(frustum);
 cameraHelper.traverse(x=>{x.userData.helper=true;});
 scene.add(cameraHelper);
-function syncCameraObject(){cameraHelper.position.copy(shotCamera.position);cameraHelper.quaternion.copy(shotCamera.quaternion);}
+function syncCameraObject(){shotCamera.position.copy(cameraHelper.position);shotCamera.quaternion.copy(cameraHelper.quaternion);}
 let cameraBookmark = null;
 function jumpToShotCamera() {
   if (!cameraBookmark) cameraBookmark = { position: camera.position.clone(), target: orbit.target.clone() };
@@ -632,14 +632,32 @@ $('deleteKey').onclick = deleteSelectedTimelineKey;
 function drawTimeline(){
   const strip=$('keystrip'); if(!strip)return;
   strip.replaceChildren();
-  const owner=ownerId(),set=tracks[owner]||{},total=time.frames/time.fps;
-  for(const channel of Object.keys(set)) for(const key of set[channel]){
-    const mark=document.createElement('button');
-    mark.className='keytick'+(selectedTimelineKey?.key===key?' selected':'');
-    mark.style.left=(Math.max(0,Math.min(1,key.t/total))*100)+'%';
-    mark.title=channel+' · frame '+Math.round(key.t*time.fps);
-    mark.onclick=()=>{selectedTimelineKey={owner,channel,key};graph.channel=channel;graph.key=key;setTime(key.t);drawTimeline();drawGraph();};
-    strip.append(mark);
+  const total=time.frames/time.fps;
+  const owners=Object.keys(tracks);
+  if(!owners.length){const empty=document.createElement('span');empty.textContent='No keyframes yet';empty.style.cssText='color:#8290a2;padding:7px;font-size:10px';strip.append(empty);return;}
+  for(const owner of owners){
+    const channelsForOwner=tracks[owner]||{};
+    for(const channel of Object.keys(channelsForOwner)){
+      const list=channelsForOwner[channel]; if(!list.length)continue;
+      const lane=document.createElement('div');lane.className='keylane';
+      const label=document.createElement('span');label.className='keylane-label';
+      const object=objects.find(o=>String(o.id)===owner);
+      label.textContent=(object?.name||owner)+' / '+channel;lane.append(label);
+      for(const key of list){
+        const mark=document.createElement('button');
+        mark.className='keytick'+(selectedTimelineKey?.key===key?' selected':'');
+        mark.style.left=(Math.max(0,Math.min(1,key.t/total))*100)+'%';
+        mark.title=(object?.name||owner)+' · '+channel+' · frame '+Math.round(key.t*time.fps);
+        mark.onclick=()=>{
+          if(object){keyTarget='object';if(state.selected!==object)select(object);}
+          else keyTarget=owner;
+          selectedTimelineKey={owner,channel,key};graph.channel=channel;graph.key=key;
+          setTime(key.t);drawTimeline();drawGraph();ui();
+        };
+        lane.append(mark);
+      }
+      strip.append(lane);
+    }
   }
 }
 
@@ -1165,8 +1183,8 @@ function ui() {
   syncTimeline();
   drawTimeline();
   $('time').style.display = graph.on ? 'none' : 'flex';
-  $('graph').style.bottom = graph.on ? '0' : '154px';
-  $('graph').style.height = graph.on ? '154px' : '34%';
+  $('graph').style.bottom = '0';
+  $('graph').style.height = '154px';
   drawGraph();
 }
 
@@ -1336,6 +1354,10 @@ function stats(now) {
 
 // ---------- start ----------
 await builtinEnvironment('studio').catch(e => say('HDRI failed: ' + e.message));
+// Register the camera rig as a genuine scene object so it can be selected, transformed and keyed.
+cameraHelper.position.copy(shotCamera.position);
+cameraHelper.quaternion.copy(shotCamera.quaternion);
+const cameraSceneObject = add(cameraHelper, 'camera', 'Camera');
 history.done.length = 0;
 screenSize();
 let last = performance.now();

@@ -50,6 +50,27 @@ button,select{background:var(--surface2);color:var(--ink);border:1px solid var(-
  #view{inset:54px 0 154px 0!important}
  #time{height:154px!important}
 }
+
+/* v0.8 incremental workspace refinements */
+#view{inset:54px 0 var(--editor-height,154px) 0!important}
+#scenePanel,#panel{resize:both;overflow:auto;min-width:108px;min-height:90px;max-width:46vw;max-height:65vh}
+#time{height:var(--editor-height,154px)!important;min-height:76px;transition:none;overflow:visible}
+#timeResize{position:absolute;left:0;right:0;top:-5px;height:10px;cursor:ns-resize;touch-action:none;z-index:20}
+#timeResize:after{content:"";display:block;width:42px;height:3px;border-radius:4px;background:#81909f;margin:3px auto}
+#graph{height:100%!important;top:54px;bottom:0!important}
+body.graph-open #time{display:none!important}
+body.graph-open #graph{display:block!important;top:54px;height:calc(100% - 54px)!important}
+#sceneObjects .scene-row{display:grid;grid-template-columns:minmax(0,1fr) 28px 28px;gap:3px;align-items:center}
+#sceneObjects .scene-row>button{min-width:0;margin:2px 0;padding:6px 4px;font-size:10px}
+#sceneObjects .scene-row .scene-eye,#sceneObjects .scene-row .scene-parent{width:28px;text-align:center}
+#scenePanel .scene-actions{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+#scenePanel .scene-actions button{width:auto;flex:1;text-align:center;font-size:10px}
+.range-wrap{display:flex;align-items:center;gap:3px;margin:2px 0 7px}
+.range-wrap input[type=range]{flex:1;min-width:0;margin:4px 0;height:18px;touch-action:pan-y}
+.range-step{width:23px;height:25px;padding:0!important;flex:none;font-size:12px}
+.range-value{min-width:48px;text-align:center;color:var(--accent2);font-variant-numeric:tabular-nums;border:1px solid #3b4655;border-radius:5px;padding:3px 4px}
+.range-value input{width:100%;min-width:0;background:#101820;color:var(--ink);border:0;text-align:center;font:inherit}
+@media(max-width:620px){#time{padding:8px}#timeResize{top:-7px;height:14px}.range-step{width:21px}}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body>
@@ -80,7 +101,7 @@ button,select{background:var(--surface2);color:var(--ink);border:1px solid var(-
   <button class="primary" id="savePrefs" style="margin-top:14px">Apply preferences</button>
  </div>
 </section><canvas id="graph"></canvas>
-<div id="time"><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">◇+</button><button id="deleteKey">Delete key</button><button id="undo">Undo</button><button id="redo">Redo</button></div>
+<div id="time"><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">◇+</button><button id="deleteKey">Delete key</button><button id="undo" aria-label="Undo" title="Undo">↶</button><button id="redo" aria-label="Redo" title="Redo">↷</button></div>
 <div id="stats"></div><div id="tsr"><button data-mode="translate">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="quickkey">◇+</button></div>
 <div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>
 <script>window.onerror=(m)=>{const e=document.getElementById('msg');e.style.display='block';e.textContent='Error: '+m};</script>

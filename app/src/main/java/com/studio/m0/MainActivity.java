@@ -311,6 +311,13 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    @JavascriptInterface
+    public synchronized void cancelVideo() {
+        File partial = saveFile;
+        stopVideoEncoder(false);
+        if (partial != null && partial.getName().equals("anora-video.mp4")) partial.delete();
+    }
+
     private void stopVideoEncoder(boolean finish) {
         try { if (videoEncoder != null) { videoEncoder.stop(); videoEncoder.release(); } } catch (Exception ignored) {}
         try { if (videoMuxer != null) videoMuxer.release(); } catch (Exception ignored) {}

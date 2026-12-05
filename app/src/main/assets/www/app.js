@@ -670,7 +670,9 @@ function drawTimeline(){
         mark.onclick=()=>{
           if(object){keyTarget='object';if(state.selected!==object)select(object);}
           else keyTarget=owner;
-          selectedTimelineKey={owner,channel,key};graph.channel=channel;graph.key=key;
+          selectedTimelineKey={owner,channel,key};
+          activeKeyGroup = Object.keys(keyGroups[keyTarget] || {}).find(group => keyGroups[keyTarget][group].includes(channel)) || activeKeyGroup;
+          graph.channel=channel;graph.key=key;
           setTime(key.t);drawTimeline();drawGraph();ui();
         };
         lane.append(mark);
@@ -716,7 +718,9 @@ function drawGraph() {
   g.font = '12px sans-serif';
   if (!list) { g.fillText('No keyframes on this channel. Pick another channel or press +Key.', 12, 60); return; }
   const end = time.frames / time.fps;
-  let lo = Math.min(...list.map(k => k.v)), hi = Math.max(...list.map(k => k.v));
+  const referenceChannels = keyGroups[keyTarget]?.[activeKeyGroup] || [];
+  const graphValues = [list, ...referenceChannels.filter(channel => channel !== graph.channel).map(channel => tracks[ownerId()]?.[channel]).filter(Boolean)].flat().map(k => k.v);
+  let lo = Math.min(...graphValues), hi = Math.max(...graphValues);
   const pad = Math.max((hi - lo) * 0.3, 0.5);
   lo -= pad;
   hi += pad;

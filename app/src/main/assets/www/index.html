@@ -6,7 +6,7 @@
 :root{--bg:#101318;--surface:#191e26;--surface2:#222a35;--line:#303947;--muted:#8290a2;--ink:#edf2f8;--accent:#b4f06a;--accent2:#82b7ff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:12px Inter,Roboto,Arial,sans-serif;user-select:none}
-#view{position:fixed;inset:52px 292px 154px 58px;touch-action:none;background:radial-gradient(ellipse at 50% 45%,#29313b 0,#151a21 72%)}
+#view{position:fixed;inset:52px 258px 128px 52px;touch-action:none;background:radial-gradient(ellipse at 50% 45%,#29313b 0,#151a21 72%)}
 #view canvas{display:block}
 #top{position:fixed;z-index:8;inset:0 0 auto;height:52px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#151a21;border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:800;letter-spacing:.12em;white-space:nowrap}
@@ -16,28 +16,28 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #tabs button.on{background:#303b2c;color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
 button,select{background:var(--surface2);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:inherit}
 button{cursor:pointer}button:active{transform:translateY(1px)}button.on{border-color:#8dbb58;color:var(--accent);background:#293526}
-#panel{position:fixed;z-index:6;top:52px;right:0;bottom:154px;width:292px;overflow-y:auto;background:var(--surface);border-left:1px solid var(--line);padding:14px}
+#panel{position:fixed;z-index:6;top:52px;right:0;bottom:128px;width:258px;overflow-y:auto;background:var(--surface);border-left:1px solid var(--line);padding:14px}
 #panel h4{margin:14px 0 7px;color:var(--accent);font-size:10px;letter-spacing:.14em;text-transform:uppercase}
 #panel button,#panel select{margin:3px 2px}
 #panel label{display:block;margin-top:10px;color:#c6d0dc}
 #panel label span{float:right;color:var(--accent2);font-variant-numeric:tabular-nums}
-#panel input[type=range]{width:100%;accent-color:var(--accent)}
+#panel input[type=range]{width:100%;height:18px;accent-color:var(--accent);touch-action:pan-y}#panel label{margin-top:7px}#panel button,#panel select{padding:6px 8px;margin:2px}#panel h4{margin:10px 0 5px}
 #panel select{max-width:100%}
 #panel[hidden]{display:none}
-#lefttools{position:fixed;z-index:7;top:52px;left:0;bottom:154px;width:58px;display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 6px;background:#151a21;border-right:1px solid var(--line)}
+#lefttools{position:fixed;z-index:7;top:52px;left:0;bottom:128px;width:52px;display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 6px;background:#151a21;border-right:1px solid var(--line)}
 #lefttools button{width:42px;height:40px;padding:0;font-size:15px;background:transparent;border-color:transparent;color:#9eabba}
 #lefttools button.on{background:#303b2c;color:var(--accent);border-color:#46583a}
-#time{position:fixed;z-index:7;left:0;right:0;bottom:0;height:154px;display:flex;align-items:flex-start;gap:8px;padding:10px 12px;background:#151a21;border-top:1px solid var(--line);flex-wrap:wrap}
+#time{position:fixed;z-index:7;left:0;right:0;bottom:0;height:128px;display:flex;align-items:flex-start;gap:8px;padding:10px 12px;background:#151a21;border-top:1px solid var(--line);flex-wrap:wrap}
 #time:before{content:"TIMELINE  /  KEYFRAMES";width:100%;color:var(--muted);font-size:10px;letter-spacing:.16em;font-weight:700}
 #play,#key,#undo,#redo{min-width:54px}
 #scrub{flex:1;min-width:70px;accent-color:var(--accent)}
 #frame{color:var(--accent);min-width:42px;text-align:center}
-#graph{position:fixed;z-index:5;left:58px;right:292px;bottom:154px;height:34%;background:#111720f2;border:1px solid var(--line);border-bottom:0;touch-action:none;display:none}
+#graph{position:fixed;z-index:5;left:52px;right:258px;bottom:128px;height:34%;background:#111720f2;border:1px solid var(--line);border-bottom:0;touch-action:none;display:none}
 #msg{position:fixed;left:70px;bottom:166px;background:#26313d;padding:9px 13px;border:1px solid var(--line);border-radius:8px;display:none;max-width:60%;z-index:10}
 #dialog{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:20}
 #dialog div{background:#202833;border:1px solid var(--line);padding:18px;border-radius:12px;max-width:80%;text-align:center}
 #dialog button{margin:8px 4px 0}
-#opbar{position:fixed;left:72px;right:310px;bottom:164px;display:none;align-items:center;gap:8px;background:#202833;padding:8px;border:1px solid var(--line);border-radius:9px;z-index:9}
+#opbar{position:fixed;left:64px;right:270px;bottom:138px;display:none;align-items:center;gap:8px;background:#202833;padding:8px;border:1px solid var(--line);border-radius:9px;z-index:9}
 #opbar label{flex:1;font-size:11px}
 #opbar input{width:100%;accent-color:var(--accent)}
 #tsr{position:fixed;z-index:8;left:70px;top:64px;display:flex;gap:4px;background:#171d26dd;padding:5px;border:1px solid var(--line);border-radius:9px}
@@ -66,7 +66,7 @@ button{cursor:pointer}button:active{transform:translateY(1px)}button.on{border-c
 .prefrow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid #303d4b}
 .prefrow select,.prefrow input{max-width:160px}
 @media(max-width:700px){#homeScreen{padding:16px}.homehero{margin:12px 0 20px}.homeactions button{padding:10px 12px}}
-@media(max-width:700px){#view{right:0;bottom:154px}#panel{top:auto;bottom:154px;left:58px;right:0;width:auto;max-height:43%;border-left:1px solid var(--line);border-top:1px solid var(--line);background:#171d26f5}#tabs{max-width:calc(100vw - 125px)}#top{gap:6px;padding:0 7px}.brand{font-size:12px}.brandmark{width:21px;height:21px}#tabs button{padding:8px 7px;font-size:11px}#graph{left:58px;right:0}#opbar{left:66px;right:8px}#tsr{left:65px}#stats{left:66px}}
+@media(max-width:700px){#view{left:46px;right:42vw;bottom:128px}#panel{top:52px;bottom:128px;left:auto;right:0;width:42vw;max-height:none;border-left:1px solid var(--line);border-top:0;background:#171d26f5;padding:9px}#lefttools{width:46px;bottom:128px}#tabs{max-width:calc(100vw - 125px)}#top{gap:6px;padding:0 7px}.brand{font-size:12px}.brandmark{width:21px;height:21px}#tabs button{padding:8px 7px;font-size:11px}#graph{left:46px;right:0}#opbar{left:54px;right:8px}#tsr{left:52px}#stats{left:54px}#time{height:128px}}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body>

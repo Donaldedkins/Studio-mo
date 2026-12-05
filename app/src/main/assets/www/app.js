@@ -1372,7 +1372,7 @@ function projectSnapshot() {
     format:'anora-project', version:4, name:state.projectName, savedAt:new Date().toISOString(),
     settings:{light:{...light},camera:{...cam},environment:{...env},time:{t:time.t,fps:time.fps,frames:time.frames},renderCameraId},
     objects:objects.filter(o=>(o.kind==='prim'&&o.mesh)||o.kind==='camera').map(o=>o.kind==='camera'?({
-      kind:'camera',name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),cameraSettings:{...(o.cameraSettings||cameraDefaults)}
+      kind:'camera',name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
     }):({
       kind:'prim',name:o.name,mesh:M.clone(o.mesh),
       position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
@@ -1400,8 +1400,9 @@ function restoreProject(data) {
   renderCameraId=null;activeViewportCameraId=null;cameraBookmark=null;
   history.done.length=0; history.undone.length=0;
   const restored = [];
+  let restoredRenderCameraId = null;
   for (const item of data.objects) {
-    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);c.cameraSettings={...cameraDefaults,...item.cameraSettings};restored.push(c);continue;}
+    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);c.cameraSettings={...cameraDefaults,...item.cameraSettings};if(item.isRenderCamera)restoredRenderCameraId=c.id;restored.push(c);continue;}
     const material=newMaterial();
     if(item.material){material.color.setHex(item.material.color);material.roughness=item.material.roughness;material.metalness=item.material.metalness;}
     const built=shape(item.mesh,material);
@@ -1412,7 +1413,8 @@ function restoreProject(data) {
     o.root.scale.fromArray(item.scale||[1,1,1]);
     restored.push(o);
   }
-  if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});if(data.settings.renderCameraId!==undefined)renderCameraId=data.settings.renderCameraId;}
+  if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});}
+  renderCameraId=restoredRenderCameraId??cameraObjects()[0]?.id??null;
   state.projectName=data.name||'Imported Project';
   // The permanent scene camera is not project content; an empty project still needs a starter mesh.
   if(!cameraObjects().length)createCamera('Camera');

@@ -62,7 +62,13 @@ function makeCameraGizmo(){
 }
 function syncCameraObject(){
  const o=cameraObjects().find(x=>x.id===activeViewportCameraId);if(!o)return;
- o.root.position.copy(camera.position);o.root.quaternion.copy(camera.quaternion);o.root.updateMatrixWorld(true);
+ if(gizmo.dragging&&gizmo.object===o.root){
+  camera.position.copy(o.root.getWorldPosition(new THREE.Vector3()));
+  camera.quaternion.copy(o.root.getWorldQuaternion(new THREE.Quaternion()));
+  orbit.target.copy(camera.position).add(new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).multiplyScalar(5));
+ }else{
+  o.root.position.copy(camera.position);o.root.quaternion.copy(camera.quaternion);o.root.updateMatrixWorld(true);
+ }
 }
 function cameraView(o){
  if(!o||o.kind!=='camera')return say('Select a camera first');
@@ -94,6 +100,7 @@ function prepareRenderCamera(width,height){
  return {object:o,camera:c,settings:s};
 }
 function renderFinalFrame(width,height){
+ applySettings();
  const {camera:renderCam}=prepareRenderCamera(width,height),hidden=[];
  for(const o of cameraObjects()){hidden.push([o.root,o.root.visible]);o.root.visible=false;}
  try{renderer.render(scene,renderCam);}finally{hidden.forEach(([root,visible])=>root.visible=visible);}

@@ -1343,7 +1343,7 @@ function setTimelineExpanded(expanded, height) {
 }
 $('timeToggle').onclick = () => setTimelineExpanded(!timelineExpanded);
 $('time').addEventListener('pointerdown', e => {
-  if (e.target.closest('button,input,select,canvas,#keystrip')) return;
+  if (e.target.closest('button,input,select,canvas')) return;
   const box=$('time').getBoundingClientRect();
   timelineDrag={startY:e.clientY,startHeight:box.height,pointerId:e.pointerId};
   $('time').setPointerCapture(e.pointerId);

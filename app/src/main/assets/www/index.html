@@ -90,6 +90,41 @@ body.graph-open #graph{display:block!important;top:auto!important;bottom:76px!im
 body.graph-open #view{bottom:188px!important}
 body:not(.graph-open) #view{bottom:76px!important}
 
+
+/* Build 59: compact, draggable animation drawer and compact numeric controls. */
+:root{--timeline-height:44px}
+#time{height:var(--timeline-height)!important;min-height:44px!important;bottom:0!important;padding:18px 10px 5px!important;gap:5px!important;align-items:center!important;flex-wrap:nowrap!important;overflow:hidden!important;touch-action:pan-y;cursor:ns-resize}
+#timeResize{display:none!important}
+#timeGrip{position:absolute;top:2px;left:0;right:0;height:14px;display:flex;align-items:center;justify-content:center;z-index:22;pointer-events:none}
+#timeToggle{pointer-events:auto;min-width:42px!important;width:42px;height:14px;padding:0!important;border:0!important;background:transparent!important;color:var(--accent)!important;font-size:15px!important;line-height:12px;touch-action:manipulation}
+#time #play,#time #key,#time #deleteKey,#time #undo,#time #redo{position:relative;z-index:2;min-width:34px!important;margin:0!important;padding:4px 7px!important}
+#time #scrub{display:none;position:absolute;left:10px;right:58px;top:80px;width:calc(100% - 68px);margin:0!important;height:16px}
+#time #frame{display:none;position:absolute;right:10px;top:78px;margin:0!important}
+#keystrip{display:none!important;position:absolute!important;left:10px!important;right:10px!important;top:46px!important;height:18px!important;min-height:18px!important;max-height:18px!important;border:1px solid var(--accent)!important;overflow:hidden!important}
+#keystrip .keylane{height:16px!important;min-height:16px!important}
+#keystrip .keytick{height:12px!important;width:7px!important;top:1px!important}
+#keystrip .keytick.selected{height:15px!important;width:10px!important}
+body.timeline-expanded #time{--timeline-height:112px}
+body.timeline-expanded #keystrip{display:block!important}
+body.timeline-expanded #scrub,body.timeline-expanded #frame{display:block}
+body.timeline-expanded #timeToggle{transform:rotate(180deg)}
+#graph{display:none;position:fixed!important;left:0!important;right:0!important;top:auto!important;bottom:var(--timeline-height)!important;height:100px!important;z-index:15!important;touch-action:none}
+body.graph-open #graph{display:block!important;bottom:var(--timeline-height)!important;height:100px!important}
+body.graph-open #view{bottom:calc(var(--timeline-height) + 100px)!important}
+body:not(.graph-open) #view{bottom:var(--timeline-height)!important}
+.numeric-control{display:block;margin:9px 0 10px!important;color:#c6d0dc}
+.numeric-row{display:flex;align-items:center;gap:5px;margin-top:4px}
+.numeric-step{width:30px;height:29px;min-width:30px;padding:0!important;border:1px solid var(--accent)!important;border-radius:5px!important;background:#202a24!important;color:var(--accent)!important;font-size:19px!important;line-height:1}
+.numeric-value{flex:1;min-width:55px;height:29px;padding:4px 7px!important;border:1px solid var(--accent)!important;border-radius:4px!important;background:#151a21!important;color:var(--ink)!important;text-align:center;font:inherit;font-variant-numeric:tabular-nums}
+#numericPad{position:fixed;z-index:40;left:50%;top:50%;transform:translate(-50%,-50%);width:min(270px,88vw);padding:12px;background:#202833;border:1px solid var(--accent);border-radius:12px;box-shadow:0 12px 38px #000b;display:none}
+#numericPad.open{display:block}
+#numericPad input{width:100%;height:38px;margin-bottom:8px;background:#101820;color:var(--ink);border:1px solid var(--line);border-radius:6px;text-align:right;font-size:20px;padding:5px 8px}
+#numericPad .padkeys{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+#numericPad button{min-height:38px;padding:5px!important}
+#numericPad .pad-actions{display:flex;gap:6px;margin-top:7px}
+#numericPad .pad-actions button{flex:1}
+@media(max-width:620px){#time{padding-left:6px!important;padding-right:6px!important}#time #play,#time #key,#time #deleteKey,#time #undo,#time #redo{min-width:29px!important;padding:4px 5px!important}.numeric-step{width:27px;min-width:27px}}
+
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body class="atHome">
@@ -120,9 +155,9 @@ body:not(.graph-open) #view{bottom:76px!important}
   <button class="primary" id="savePrefs" style="margin-top:14px">Apply preferences</button>
  </div>
 </section><canvas id="graph"></canvas>
-<div id="time"><div id="timeResize"></div><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">◇+</button><button id="deleteKey">Delete key</button><button id="undo" aria-label="Undo" title="Undo">↶</button><button id="redo" aria-label="Redo" title="Redo">↷</button></div>
+<div id="time"><div id="timeResize"></div><div id="timeGrip"><button id="timeToggle" aria-label="Expand animation timeline" title="Expand / collapse timeline">⌃</button></div><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">◇+</button><button id="deleteKey">Delete key</button><button id="undo" aria-label="Undo" title="Undo">↶</button><button id="redo" aria-label="Redo" title="Redo">↷</button></div>
 <div id="stats"></div><div id="tsr"><button data-mode="translate">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="quickkey">◇+</button></div>
-<div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>
+<div id="numericPad" aria-label="Numeric keypad"><input id="numericPadValue" type="text" readonly><div class="padkeys" id="numericPadKeys"></div><div class="pad-actions"><button id="numericPadCancel">Cancel</button><button id="numericPadApply" class="on">Apply</button></div></div><div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>
 <script>window.onerror=(m)=>{const e=document.getElementById('msg');e.style.display='block';e.textContent='Error: '+m};</script>
 <script type="module" src="./app.js"></script>
 </body></html>

@@ -948,14 +948,61 @@ const button = (text, fn, on) => el('button', { textContent: text, onclick: fn, 
 const toggle = (text, obj, key, after) => button(text, () => { obj[key] = !obj[key]; after?.(); ui(); }, obj[key]);
 function slider(text, obj, key, min, max, step, after) {
   const label = el('label', { textContent: text });
-  const value = document.createElement('span');
-  const input = document.createElement('input');
-  Object.assign(input, { type: 'range', min, max, step });
-  input.value = obj[key];
-  const show = () => value.textContent = +(+obj[key]).toFixed(2);
-  input.oninput = () => { obj[key] = +input.value; show(); after?.(); };
-  show();
-  label.append(value, input);
+  label.className = 'numeric-control';
+  const row = document.createElement('div'); row.className = 'numeric-row';
+  const precision = Math.min(6, (String(step).split('.')[1] || '').length);
+  const clampValue = value => {
+    const bounded = Math.max(Number(min), Math.min(Number(max), Number(value)));
+    return Number(bounded.toFixed(precision));
+  };
+  const show = () => { valueButton.textContent = Number(obj[key]).toFixed(precision); };
+  const change = delta => { obj[key] = clampValue(Number(obj[key]) + delta * Number(step)); show(); after?.(); };
+  const makeStep = (symbol, delta, titleText) => {
+    const b = document.createElement('button'); b.className = 'numeric-step'; b.type = 'button';
+    b.textContent = symbol; b.title = titleText; b.setAttribute('aria-label', titleText);
+    let holdTimer = null, repeatTimer = null, repeated = false;
+    const stop = () => { clearTimeout(holdTimer); clearInterval(repeatTimer); holdTimer = repeatTimer = null; };
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); repeated = false;
+      holdTimer = setTimeout(() => { repeated = true; change(delta); repeatTimer = setInterval(() => change(delta), 85); }, 360);
+      b.setPointerCapture?.(e.pointerId);
+    });
+    const finish = () => { if (!holdTimer && !repeatTimer) return; const didRepeat = repeated; stop(); if (!didRepeat) change(delta); };
+    b.addEventListener('pointerup', finish); b.addEventListener('pointercancel', finish); b.addEventListener('lostpointercapture', finish);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    row.append(b); return b;
+  };
+  makeStep('−', -1, 'Decrease (hold to repeat)');
+  const valueButton = document.createElement('button');
+  valueButton.type = 'button'; valueButton.className = 'numeric-value';
+  valueButton.title = 'Tap to enter a number';
+  valueButton.onclick = () => openNumericPad(obj, key, min, max, step, show, after);
+  row.append(valueButton);
+  makeStep('+', 1, 'Increase (hold to repeat)');
+  label.append(row); show();
+}
+function openNumericPad(obj, key, min, max, step, refresh, after) {
+  const pad = $('numericPad'), field = $('numericPadValue'), keys = $('numericPadKeys');
+  let draft = String(obj[key]);
+  field.value = draft; keys.replaceChildren(); pad.classList.add('open');
+  const paint = () => field.value = draft || '0';
+  const add = value => { if(value==='.' && draft.includes('.')) return; if(value==='−'){if(Number(min)>=0)return;draft=draft.startsWith('-')?draft.slice(1):'-'+draft; } else draft += value; paint(); };
+  for (const value of ['7','8','9','4','5','6','1','2','3','−','0','.','⌫','C']) {
+    const b=document.createElement('button'); b.type='button'; b.textContent=value;
+    b.onclick=()=>{if(value==='⌫')draft=draft.slice(0,-1);else if(value==='C')draft='';else add(value);paint();};
+    keys.append(b);
+  }
+  const close=()=>pad.classList.remove('open');
+  $('numericPadCancel').onclick=close;
+  $('numericPadApply').onclick=()=>{
+    const parsed=Number(draft);
+    if(Number.isFinite(parsed) && draft.trim()!==''){
+      const decimals=Math.min(6,Math.max((String(step).split('.')[1]||'').length,(draft.split('.')[1]||'').length));
+      obj[key]=Number(Math.max(Number(min),Math.min(Number(max),parsed)).toFixed(decimals));
+      refresh(); after?.();
+    }
+    close();
+  };
 }
 function choose(options, current, fn) {
   const s = el('select');
@@ -1226,26 +1273,33 @@ function renderScenePanel(){
 $('sceneAddCube').onclick=()=>primitive('Cube');
 $('sceneAddSphere').onclick=()=>primitive('Sphere');
 $('sceneImport').onclick=()=>pickFiles(true,importModel);
-const resizeHandle=$('timeResize');
-let editorResize=null;
-resizeHandle.addEventListener('pointerdown',e=>{editorResize={y:e.clientY,h:$('time').getBoundingClientRect().height};resizeHandle.setPointerCapture(e.pointerId);e.preventDefault();});
-resizeHandle.addEventListener('pointermove',e=>{if(!editorResize)return;const h=Math.max(76,Math.min(innerHeight*.58,editorResize.h+editorResize.y-e.clientY));document.documentElement.style.setProperty('--editor-height',h+'px');screenSize();if(graph.on)drawGraph();});
-resizeHandle.addEventListener('pointerup',()=>editorResize=null);
-resizeHandle.addEventListener('pointercancel',()=>editorResize=null);
-function enhanceSliders(){
-  panel.querySelectorAll('input[type=range]:not([data-enhanced])').forEach(input=>{
-    input.dataset.enhanced='1';
-    const wrap=document.createElement('div');wrap.className='range-wrap';input.parentNode.insertBefore(wrap,input);wrap.append(input);
-    const step=Number(input.step)||1;
-    const make=(symbol,delta)=>{const b=document.createElement('button');b.className='range-step';b.textContent=symbol;b.addEventListener('click',()=>{input.value=Math.max(Number(input.min),Math.min(Number(input.max),Number(input.value)+delta*step));input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));});return b;};
-    wrap.append(make('−',-1));
-    const val=document.createElement('span');val.className='range-value';wrap.append(val);
-    const update=()=>{val.textContent=Number(input.value).toFixed((String(step).split('.')[1]||'').length);};
-    input.addEventListener('input',update);update();
-    val.onclick=()=>{const n=document.createElement('input');n.type='number';n.step=String(step);n.value=input.value;n.min=input.min;n.max=input.max;val.replaceChildren(n);n.focus();n.select();const commit=()=>{const v=Number(n.value);if(Number.isFinite(v)){input.value=Math.max(Number(input.min),Math.min(Number(input.max),v));input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}update();};n.addEventListener('blur',commit,{once:true});n.addEventListener('keydown',e=>{if(e.key==='Enter')n.blur();});};
-    wrap.append(make('+',1));
-  });
+let timelineExpanded = false;
+let timelineDrag = null;
+function setTimelineExpanded(expanded, height) {
+  timelineExpanded = !!expanded;
+  document.body.classList.toggle('timeline-expanded', timelineExpanded);
+  const h = timelineExpanded ? Math.max(112, Math.min(innerHeight * .48, Number(height) || 132)) : 44;
+  document.documentElement.style.setProperty('--timeline-height', h + 'px');
+  if (graph.on) drawGraph();
+  screenSize();
 }
+$('timeToggle').onclick = () => setTimelineExpanded(!timelineExpanded);
+$('time').addEventListener('pointerdown', e => {
+  if (e.target.closest('button,input,select,canvas,#keystrip')) return;
+  const box=$('time').getBoundingClientRect();
+  timelineDrag={startY:e.clientY,startHeight:box.height,pointerId:e.pointerId};
+  $('time').setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+$('time').addEventListener('pointermove', e => {
+  if(!timelineDrag || timelineDrag.pointerId!==e.pointerId) return;
+  const height=Math.max(44,Math.min(innerHeight*.48,timelineDrag.startHeight+timelineDrag.startY-e.clientY));
+  setTimelineExpanded(height>58,height);
+});
+const stopTimelineDrag=()=>{timelineDrag=null;};
+$('time').addEventListener('pointerup',stopTimelineDrag);
+$('time').addEventListener('pointercancel',stopTimelineDrag);
+setTimelineExpanded(false);
 function ui() {
   const scroll = panel.scrollTop;
   if (editor.o && (state.tab !== 'Edit / Modelling' || editor.o !== state.selected)) {
@@ -1265,9 +1319,10 @@ function ui() {
   syncTimeline();
   drawTimeline();
   $('time').style.display = 'flex';
+  document.body.classList.toggle('timeline-expanded', timelineExpanded);
   document.body.classList.toggle('graph-open', graph.on);
-  $('graph').style.bottom = graph.on ? '76px' : '76px';
-  $('graph').style.height = graph.on ? '112px' : '0px';
+  $('graph').style.bottom = 'var(--timeline-height)';
+  $('graph').style.height = graph.on ? '100px' : '0px';
   drawGraph();
   screenSize();
 }

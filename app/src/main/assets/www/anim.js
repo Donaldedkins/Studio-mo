@@ -5,8 +5,8 @@ export const EASE = [0.42, 0, 0.58, 1];
 export function setKey(owner, channel, t, v) {
   const list = ((tracks[owner] ||= {})[channel] ||= []);
   const old = list.find(k => Math.abs(k.t - t) < 1e-4);
-  if (old) old.v = v;
-  else { list.push({ t, v, mode: 'bezier', h: EASE.slice() }); list.sort((a, b) => a.t - b.t); }
+  if (old) { old.v = v; old.selected = true; }
+  else { list.push({ t, v, mode: 'bezier', h: EASE.slice(), id: `${owner}:${channel}:${t}` }); list.sort((a, b) => a.t - b.t); }
 }
 
 const bez = (a, b, s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;

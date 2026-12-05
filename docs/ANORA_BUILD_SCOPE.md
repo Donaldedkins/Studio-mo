@@ -1,15 +1,11 @@
 # Anora incremental build scope policy
 
 ## Current approved task
-Animation property-channel correction and compact graph/timeline workspace only.
+Build 60: multiple non-rendering camera gizmos, independent camera views and one active render camera..
 
 ## Allowed changed paths
 - app/src/main/assets/www/app.js
 - app/src/main/assets/www/index.html
-- app/src/main/assets/www/anim.js
-- tests/animation.test.mjs
-- scripts/check-build-scope.mjs
-- .github/workflows/main.yml
 - docs/ANORA_BUILD_SCOPE.md
 
 ## Protected compartments
@@ -30,6 +26,10 @@ Do not modify unless a future task explicitly approves the exact paths:
 6. Build with the existing Gradle configuration only after both checks pass.
 7. Review the diff and reject unrelated changes.
 8. Publish an APK only after a successful build; report tests and compilation separately.
+
+## Explicit exclusions for this task
+- No Android Java/Kotlin bridge, manifest, Gradle, native encoder or release configuration changes.
+- MP4 encoding, motion blur, aspect-ratio controls and advanced catcher passes are not included in this camera-only increment.
 
 ## Future tasks
 A future task must define and approve its own exact path allowlist. Never silently broaden this list. If another compartment is required, explain why before editing it. Never regenerate the Android project or replace the application from scratch to fix a contained defect.

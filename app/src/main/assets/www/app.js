@@ -43,6 +43,9 @@ let activeViewportCameraId = null, renderCameraId = null, cameraBookmark = null;
 const cameraDefaults = { focal:35, iso:100, shutter:60, aperture:2.8, dof:false, focus:5 };
 function cameraObjects(){return objects.filter(o=>o.kind==='camera');}
 function selectedCamera(){return state.selected?.kind==='camera'?state.selected:cameraObjects()[0]||null;}
+function styleCameraGizmos(){
+ for(const o of cameraObjects())o.root.traverse(c=>{if(c.material?.color)c.material.color.setHex(o===state.selected?0xffa329:0x252a30);});
+}
 function renderCameraObject(){return cameraObjects().find(o=>o.id===renderCameraId)||cameraObjects()[0]||null;}
 function makeCameraGizmo(){
  const root=new THREE.Group();root.name='Camera';
@@ -242,6 +245,7 @@ function primitive(type) {
 function select(o) {
   editor.exit();
   state.selected = o;
+  styleCameraGizmos();
   gizmo.detach();
   if (o) gizmo.attach(o.root);
   ui();

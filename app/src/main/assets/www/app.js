@@ -1190,7 +1190,7 @@ const basePages = {
     button('Set as render camera',()=>setRenderCamera(o.id),renderCameraId===o.id);button('Delete camera',()=>remove(o));
     const s=o.cameraSettings||(o.cameraSettings={...cameraDefaults});
     title('Image frame');
-    choose([['1.7777778','16:9 Landscape'],['1.3333333','4:3'],['1','1:1 Square'],['0.5625','9:16 Portrait']],String(s.aspect||16/9),v=>{s.aspect=Number(v);rebuildCameraGizmo(o);ui();});
+    panel.append(choose([['1.7777778','16:9 Landscape'],['1.3333333','4:3'],['1','1:1 Square'],['0.5625','9:16 Portrait']],String(s.aspect||16/9),v=>{s.aspect=Number(v);rebuildCameraGizmo(o);ui();}));
     title('Lens');slider('Focal length (mm)',s,'focal',14,200,1);
     title('Exposure');slider('ISO',s,'iso',50,1600,50);slider('Shutter (1/x s)',s,'shutter',15,500,5);slider('Aperture f/',s,'aperture',1.4,16,.1);
     title('Depth of field');toggle('Depth of field',s,'dof');slider('Focus distance',s,'focus',.5,20,.1);
@@ -1335,6 +1335,7 @@ let timelineDrag = null;
 function setTimelineExpanded(expanded, height) {
   timelineExpanded = !!expanded;
   document.body.classList.toggle('timeline-expanded', timelineExpanded);
+  if(!timelineExpanded && $('keyActions')) $('keyActions').hidden=true;
   const h = timelineExpanded ? Math.max(126, Math.min(innerHeight * .48, Number(height) || 138)) : 44;
   document.documentElement.style.setProperty('--timeline-height', h + 'px');
   if (graph.on) drawGraph();
@@ -1446,7 +1447,7 @@ function restoreProject(data) {
   const restored = [];
   let restoredRenderCameraId = null;
   for (const item of data.objects) {
-    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);c.cameraSettings={...cameraDefaults,...item.cameraSettings};if(item.isRenderCamera)restoredRenderCameraId=c.id;restored.push(c);continue;}
+    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);c.cameraSettings={...cameraDefaults,...item.cameraSettings};rebuildCameraGizmo(c);if(item.isRenderCamera)restoredRenderCameraId=c.id;restored.push(c);continue;}
     const material=newMaterial();
     if(item.material){material.color.setHex(item.material.color);material.roughness=item.material.roughness;material.metalness=item.material.metalness;}
     const built=shape(item.mesh,material);

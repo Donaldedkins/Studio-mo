@@ -529,6 +529,14 @@ function writeChannel(owner, c, v) {
 }
 let keyTarget = 'object';
 const ownerId = () => keyTarget === 'object' ? state.selected && String(state.selected.id) : keyTarget;
+function setTransformMode(mode) {
+  gizmo.setMode(mode);
+  if (keyTarget === 'object') {
+    activeKeyGroup = ({ translate: 'transform', rotate: 'rotation', scale: 'scale' })[mode] || activeKeyGroup;
+    graph.channel = '';
+    graph.key = null;
+  }
+}
 function addKey() {
   const owner = ownerId();
   if (!owner) return say('Select an object, or set Key target to camera or light');
@@ -658,10 +666,7 @@ function drawTimeline(){
     const channelsForOwner=tracks[owner]||{};
     for(const channel of Object.keys(channelsForOwner)){
       const list=channelsForOwner[channel]; if(!list.length)continue;
-      const lane=document.createElement('div');lane.className='keylane';
-      const label=document.createElement('span');label.className='keylane-label';
       const object=objects.find(o=>String(o.id)===owner);
-      label.textContent=(object?.name||owner)+' / '+channel;lane.append(label);
       for(const key of list){
         const mark=document.createElement('button');
         mark.className='keytick'+(selectedTimelineKey?.key===key?' selected':'');
@@ -675,11 +680,12 @@ function drawTimeline(){
           graph.channel=channel;graph.key=key;
           setTime(key.t);drawTimeline();drawGraph();ui();
         };
-        lane.append(mark);
+        lane.append(mark); count++;
       }
-      strip.append(lane);
     }
   }
+  if(count) strip.append(lane);
+  else {const empty=document.createElement('span');empty.textContent='No '+activeKeyGroup+' keys';empty.style.cssText='color:#8290a2;padding:1px 5px;font-size:9px';strip.append(empty);}
 }
 
 // ---------- graph editor ----------
@@ -1093,8 +1099,12 @@ const basePages = {
       ui();
     });
     title('Keying set');
-    choose(Object.keys(keyGroups[keyTarget]).map(k => [k, ({transform:'Position',rotation:'Rotation',scale:'Scale',aim:'Camera aim',lens:'Lens',lighting:'Lighting'})[k] || k]), activeKeyGroup, v => {
+    choose(Object.keys(keyGroups[keyTarget]).map(k => [k, ({transform:'Position / Transform',rotation:'Rotation',scale:'Scale',aim:'Camera aim',lens:'Lens',lighting:'Lighting'})[k] || k]), activeKeyGroup, v => {
       activeKeyGroup = v;
+      if (keyTarget === 'object') {
+        const mode = ({transform:'translate',rotation:'rotate',scale:'scale'})[v];
+        if (mode) gizmo.setMode(mode);
+      }
       graph.key = null; graph.channel = '';
       ui();
     });
@@ -1105,7 +1115,7 @@ const basePages = {
     title('Animation editors');
     button(graph.on ? 'Show timeline' : 'Open graph editor', () => { graph.on = !graph.on; ui(); }, graph.on);
     button(motionPath.on ? 'Hide 3D motion path' : 'Show 3D motion path', () => { motionPath.on = !motionPath.on; updateMotionPath(); ui(); }, motionPath.on);
-    note('The graph editor replaces the timeline while open. The 3D path displays keyed object positions and key points in the viewport.');
+    note('The graph editor shares the lower workspace with the compact keyframe strip. Position, rotation and scale are edited independently and combined during playback.');
     const groupChannels = keyGroups[keyTarget]?.[activeKeyGroup] || [];
     const set = Object.keys(tracks[ownerId()] || {}).filter(c => groupChannels.includes(c));
     if (!set.length) return note('No keys in this property group yet. Set a value at a frame and press +Keyframe.');
@@ -1252,10 +1262,12 @@ function ui() {
   for (const b of $('tsr').children) b.className = b.dataset.mode === gizmo.mode ? 'on' : '';
   syncTimeline();
   drawTimeline();
-  $('time').style.display = graph.on ? 'none' : 'flex';
-  $('graph').style.bottom = '0';
-  $('graph').style.height = '154px';
+  $('time').style.display = 'flex';
+  document.body.classList.toggle('graph-open', graph.on);
+  $('graph').style.bottom = graph.on ? '76px' : '76px';
+  $('graph').style.height = graph.on ? '112px' : '0px';
   drawGraph();
+  screenSize();
 }
 
 
@@ -1401,7 +1413,7 @@ $('saveproject').onclick = () => saveAnoraProject(true);
 $('addquick').onclick = () => primitive('Cube');
 $('paneltoggle').onclick = () => { panel.hidden = !panel.hidden; screenSize(); };
 const left = [...document.querySelectorAll('#lefttools button[data-mode]')];
-for (const b of left) b.onclick = () => { gizmo.setMode(b.dataset.mode); ui(); };
+for (const b of left) b.onclick = () => { setTransformMode(b.dataset.mode); ui(); };
 document.querySelector('#lefttools button:first-child').onclick = () => {
   if (state.selected) gizmo.attach(state.selected.root);
   say('Object selection active');

@@ -496,12 +496,16 @@ function upgradeMaterials(o) {
 
 // ---------- animation ----------
 const channels = {
-  // Object rotation is stored as a quaternion, never as three independently
-  // evaluated Euler curves. This prevents coupled-axis drift and gimbal artefacts.
-  object: ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'sx', 'sy', 'sz'],
+  object: ['px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz'],
   camera: ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'focal', 'focus'],
   light: ['az', 'el', 'power'],
 };
+const keyGroups = {
+  object: { transform: ['px', 'py', 'pz'], rotation: ['rx', 'ry', 'rz'], scale: ['sx', 'sy', 'sz'] },
+  camera: { transform: ['px', 'py', 'pz'], aim: ['tx', 'ty', 'tz'], lens: ['focal', 'focus'] },
+  light: { lighting: ['az', 'el', 'power'] },
+};
+let activeKeyGroup = 'transform';
 const part = { p: 'position', r: 'rotation', s: 'scale' };
 function readChannel(owner, c) {
   if (owner === 'camera') {
@@ -529,7 +533,8 @@ function addKey() {
   const owner = ownerId();
   if (!owner) return say('Select an object, or set Key target to camera or light');
   const before=JSON.stringify(tracks[owner]||{});
-  for (const c of channels[keyTarget]) setKey(owner, c, time.t, readChannel(owner, c));
+  const activeChannels = keyGroups[keyTarget]?.[activeKeyGroup] || channels[keyTarget];
+  for (const c of activeChannels) setKey(owner, c, time.t, readChannel(owner, c));
   const after=JSON.stringify(tracks[owner]||{});
   const restore=value=>()=>{if(value==='{}')delete tracks[owner];else tracks[owner]=JSON.parse(value);selectedTimelineKey=null;applyTime();drawTimeline();drawGraph();};
   history.push(restore(before),restore(after));
@@ -591,11 +596,13 @@ function applyTime() {
         if (px!==null) o.root.position.x=px;
         if (py!==null) o.root.position.y=py;
         if (pz!==null) o.root.position.z=pz;
-        const q=evaluateObjectQuaternion(set,time.t,o);
-        if(q) o.root.quaternion.copy(q);
-        else {
-          const rx=value('rx'), ry=value('ry'), rz=value('rz');
-          if (rx!==null || ry!==null || rz!==null) o.root.rotation.set(rx===null?o.root.rotation.x:rx, ry===null?o.root.rotation.y:ry, rz===null?o.root.rotation.z:rz, o.root.rotation.order);
+        const rx=value('rx'), ry=value('ry'), rz=value('rz');
+        if (rx!==null || ry!==null || rz!==null) {
+          o.root.rotation.set(rx===null?o.root.rotation.x:rx, ry===null?o.root.rotation.y:ry, rz===null?o.root.rotation.z:rz, o.root.rotation.order);
+        } else {
+          // Retain compatibility with projects saved using quaternion key channels.
+          const q=evaluateObjectQuaternion(set,time.t,o);
+          if(q) o.root.quaternion.copy(q);
         }
         const sx=value('sx'), sy=value('sy'), sz=value('sz');
         if (sx!==null) o.root.scale.x=sx;
@@ -720,6 +727,20 @@ function drawGraph() {
   g.fillText(graph.channel + '   ' + map.lo.toFixed(1) + ' to ' + map.hi.toFixed(1), 12, 14);
   g.strokeStyle = '#fff6';
   g.beginPath(); g.moveTo(map.x(time.t), 0); g.lineTo(map.x(time.t), c.height); g.stroke();
+  // Muted sibling-axis curves remain visible as reference while editing one axis.
+  const siblings = keyGroups[keyTarget]?.[activeKeyGroup] || [];
+  for (const channel of siblings) {
+    if (channel === graph.channel) continue;
+    const reference = tracks[ownerId()]?.[channel];
+    if (!reference?.length) continue;
+    g.strokeStyle = '#91a0b566'; g.lineWidth = 1;
+    g.beginPath();
+    for (let i = 0; i <= 300; i++) {
+      const t = i / 300 * map.end, x = map.x(t), y = map.y(evaluate(reference, t));
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+  }
   g.strokeStyle = '#e07b39';
   g.lineWidth = 2;
   g.beginPath();
@@ -1063,10 +1084,17 @@ const basePages = {
     title('Key target');
     choose([['object', 'Selected object'], ['camera', 'Camera'], ['light', 'Light']], keyTarget, v => {
       keyTarget = v;
-      graph.key = null;
+      activeKeyGroup = Object.keys(keyGroups[keyTarget])[0];
+      graph.key = null; graph.channel = '';
       ui();
     });
-    button('+ Keyframe', addKey);
+    title('Keying set');
+    choose(Object.keys(keyGroups[keyTarget]).map(k => [k, ({transform:'Position',rotation:'Rotation',scale:'Scale',aim:'Camera aim',lens:'Lens',lighting:'Lighting'})[k] || k]), activeKeyGroup, v => {
+      activeKeyGroup = v;
+      graph.key = null; graph.channel = '';
+      ui();
+    });
+    button('+ Keyframe · ' + activeKeyGroup, addKey);
     button('Delete selected key', deleteSelectedTimelineKey);
     button('Delete keys at current frame', deleteKeyHere);
     slider('Length (frames)', time, 'frames', 24, Math.max(600, time.frames), 1, syncTimeline);
@@ -1074,11 +1102,12 @@ const basePages = {
     button(graph.on ? 'Show timeline' : 'Open graph editor', () => { graph.on = !graph.on; ui(); }, graph.on);
     button(motionPath.on ? 'Hide 3D motion path' : 'Show 3D motion path', () => { motionPath.on = !motionPath.on; updateMotionPath(); ui(); }, motionPath.on);
     note('The graph editor replaces the timeline while open. The 3D path displays keyed object positions and key points in the viewport.');
-    const set = Object.keys(tracks[ownerId()] || {});
-    if (!set.length) return note('Move the timeline, change the target, then press +Key.');
+    const groupChannels = keyGroups[keyTarget]?.[activeKeyGroup] || [];
+    const set = Object.keys(tracks[ownerId()] || {}).filter(c => groupChannels.includes(c));
+    if (!set.length) return note('No keys in this property group yet. Set a value at a frame and press +Keyframe.');
     if (!set.includes(graph.channel)) { graph.channel = set[0]; graph.key = null; }
     choose(set.map(c => [c, c]), graph.channel, v => { graph.channel = v; graph.key = null; drawGraph(); });
-    note('p position, r rotation, s scale, t camera target. Tap a point, then choose its curve. Blue dots shape the curve.');
+    note('Other axes in this property group appear as muted reference curves. Each axis keeps its own keys and timing.');
     for (const [text, mode] of [['Smooth', 'bezier'], ['Linear', 'linear'], ['Step', 'constant']]) button(text, () => {
       if (!graph.key) return say('Tap a point on the graph first');
       graph.key.mode = mode;

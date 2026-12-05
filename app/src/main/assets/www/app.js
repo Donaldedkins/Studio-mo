@@ -1003,7 +1003,17 @@ function el(tag, props = {}) {
   panel.append(e);
   return e;
 }
-const title = text => el('h4', { textContent: text });
+const title = text => {
+  const heading=el('h4',{textContent:text,tabIndex:0,role:'button','aria-expanded':'true'});
+  const collapse=()=>{
+    const hidden=heading.classList.toggle('collapsed');
+    heading.setAttribute('aria-expanded',String(!hidden));
+    for(let next=heading.nextElementSibling;next&&next.tagName!=='H4';next=next.nextElementSibling)next.hidden=hidden;
+  };
+  heading.onclick=collapse;
+  heading.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();collapse();}};
+  return heading;
+};
 const note = text => el('div', { textContent: text, style: 'color:#9ab;margin:4px 0' });
 const button = (text, fn, on) => el('button', { textContent: text, onclick: fn, className: on ? 'on' : '' });
 const toggle = (text, obj, key, after) => button(text, () => { obj[key] = !obj[key]; after?.(); ui(); }, obj[key]);
@@ -1094,6 +1104,23 @@ const basePages = {
     });
     button('Duplicate', () => duplicate(o));
     button('Delete', () => remove(o));
+    title('Transform');
+    const transformValues={
+      px:o.root.position.x,py:o.root.position.y,pz:o.root.position.z,
+      rx:THREE.MathUtils.radToDeg(o.root.rotation.x),ry:THREE.MathUtils.radToDeg(o.root.rotation.y),rz:THREE.MathUtils.radToDeg(o.root.rotation.z),
+      sx:o.root.scale.x,sy:o.root.scale.y,sz:o.root.scale.z
+    };
+    for(const [label,key,axis,min,max,step] of [
+      ['Location X','px','position',-1000,1000,.01],['Location Y','py','position',-1000,1000,.01],['Location Z','pz','position',-1000,1000,.01],
+      ['Rotation X','rx','rotation',-360,360,.1],['Rotation Y','ry','rotation',-360,360,.1],['Rotation Z','rz','rotation',-360,360,.1],
+      ['Scale X','sx','scale',.001,100,.01],['Scale Y','sy','scale',.001,100,.01],['Scale Z','sz','scale',.001,100,.01]
+    ]) slider(label,transformValues,key,min,max,step,()=>{
+      const component=key[1];
+      if(axis==='position')o.root.position[component]=transformValues[key];
+      else if(axis==='rotation')o.root.rotation[component]=deg(transformValues[key]);
+      else o.root.scale[component]=transformValues[key];
+      o.root.updateMatrixWorld(true);
+    });
     if (o.clips.length) {
       title('Imported animation');
       choose(o.clips.map((c, i) => [i, c.name || 'Clip ' + (i + 1)]), o.clip, v => {

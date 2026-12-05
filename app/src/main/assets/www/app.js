@@ -660,11 +660,13 @@ function drawTimeline(){
   const strip=$('keystrip'); if(!strip)return;
   strip.replaceChildren();
   const total=time.frames/time.fps;
-  const owners=Object.keys(tracks);
-  if(!owners.length){const empty=document.createElement('span');empty.textContent='No keyframes yet';empty.style.cssText='color:#8290a2;padding:7px;font-size:10px';strip.append(empty);return;}
-  for(const owner of owners){
+  const lane=document.createElement('div');lane.className='keylane';
+  let count=0;
+  for(const owner of Object.keys(tracks)){
     const channelsForOwner=tracks[owner]||{};
-    for(const channel of Object.keys(channelsForOwner)){
+    const target=owner==='camera'||owner==='light'?owner:'object';
+    const visibleGroup=keyGroups[target]?.[activeKeyGroup]||[];
+    for(const channel of Object.keys(channelsForOwner).filter(c=>visibleGroup.includes(c))){
       const list=channelsForOwner[channel]; if(!list.length)continue;
       const object=objects.find(o=>String(o.id)===owner);
       for(const key of list){
@@ -676,16 +678,16 @@ function drawTimeline(){
           if(object){keyTarget='object';if(state.selected!==object)select(object);}
           else keyTarget=owner;
           selectedTimelineKey={owner,channel,key};
-          activeKeyGroup = Object.keys(keyGroups[keyTarget] || {}).find(group => keyGroups[keyTarget][group].includes(channel)) || activeKeyGroup;
+          activeKeyGroup=Object.keys(keyGroups[keyTarget]||{}).find(group=>keyGroups[keyTarget][group].includes(channel))||activeKeyGroup;
           graph.channel=channel;graph.key=key;
           setTime(key.t);drawTimeline();drawGraph();ui();
         };
-        lane.append(mark); count++;
+        lane.append(mark);count++;
       }
     }
   }
-  if(count) strip.append(lane);
-  else {const empty=document.createElement('span');empty.textContent='No '+activeKeyGroup+' keys';empty.style.cssText='color:#8290a2;padding:1px 5px;font-size:9px';strip.append(empty);}
+  if(count)strip.append(lane);
+  else{const empty=document.createElement('span');empty.textContent='No '+activeKeyGroup+' keys';empty.style.cssText='color:#8290a2;padding:1px 5px;font-size:9px';strip.append(empty);}
 }
 
 // ---------- graph editor ----------

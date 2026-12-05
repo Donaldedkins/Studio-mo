@@ -1279,7 +1279,7 @@ async function saveAnoraProject(download=true) {
 }
 function restoreProject(data) {
   if (!data || data.format!=='anora-project' || !Array.isArray(data.objects)) throw new Error('This is not a valid Anora project file');
-  for (const o of [...objects]) detach(o);
+  for (const o of [...objects]) if (o.kind !== 'camera') detach(o);
   history.done.length=0; history.undone.length=0;
   for (const item of data.objects) {
     const material=newMaterial();
@@ -1310,12 +1310,16 @@ function renderRecentProjects() {
   }
 }
 function newAnoraProject() {
-  state.projectName = (window.prompt('Name your Anora project', 'Untitled Project') || 'Untitled Project').trim();
-  for(const o of [...objects]) detach(o);
-  history.done.length=0;history.undone.length=0;
-  state.projectName='Untitled Project';state.selected=null;
-  primitive('Cube');history.done.length=0;
-  editorView();say('New Anora project created');
+  // Avoid native prompt(): Android WebView may not provide a JavaScript dialog handler.
+  // Keep the dedicated scene camera; clear only user-created content.
+  for (const o of [...objects]) if (o.kind !== 'camera') detach(o);
+  history.done.length=0; history.undone.length=0;
+  state.projectName='Untitled Project';
+  state.selected=null;
+  primitive('Cube');
+  history.done.length=0; history.undone.length=0;
+  editorView();
+  say('New scene created — Cube is ready');
 }
 function openAnoraProject() {
   pickFiles(false,async ([file])=>{
@@ -1390,7 +1394,8 @@ function stats(now) {
 }
 
 // ---------- start ----------
-await builtinEnvironment('studio').catch(e => say('HDRI failed: ' + e.message));
+// Never block the Android WebView startup on an optional HDR environment asset.
+// The editor and scene must become usable even when HDR loading is slow or unavailable.
 // Register the camera rig as a genuine scene object so it can be selected, transformed and keyed.
 cameraHelper.position.copy(shotCamera.position);
 cameraHelper.quaternion.copy(shotCamera.quaternion);
@@ -1415,4 +1420,5 @@ renderer.setAnimationLoop(now => {
   orbit.update();
   renderFrame();
 });
+builtinEnvironment('studio').catch(e => say('Studio environment unavailable; using default lighting.'));
 window.studio = { objects, state, time, tracks, cam, select, primitive, booleanWith, addKey, setTime, undo, redo, editor, gizmo, camera, history, M };

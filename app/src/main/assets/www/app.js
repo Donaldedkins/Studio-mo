@@ -99,7 +99,7 @@ const cam = { focal: 35, iso: 100, shutter: 60, f: 2.8, dof: false, focus: 5 };
 const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
 const prefs = Object.assign({quality:'balanced', shadows:true, resolution:'0.8', diagnostics:true, remember:true}, (()=>{try{return JSON.parse(localStorage.getItem('anora.v04.preferences')||'{}')}catch{return {}}})());
 const time = { t: 0, fps: 24, frames: 120, playing: false };
-const state = { tab: 'Scene', selected: null, preview: true, home: true, projectName: 'Untitled Project' };
+const state = { tab: 'Solid', selected: null, preview: true, home: true, projectName: 'Untitled Project' };
 const objects = [];
 const ownerOf = new WeakMap();
 let nextId = 1;
@@ -1149,7 +1149,7 @@ const pages = {
     note('Use Material mode for environment lighting controls.');
     note('Still rendering and GLB export are available. Render queue, advanced passes and final render settings are still in development.');
   },
-  'Scene': function() { basePages.Scene(); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
+  'Lighting': function() { basePages.Scene(); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
 };
 for (const name of Object.keys(pages)) {
   const b = document.createElement('button');
@@ -1173,7 +1173,7 @@ function renderScenePanel(){
     const eye=document.createElement('button');eye.className='scene-eye';eye.title=o.root.visible?'Hide object':'Show object';eye.textContent=o.root.visible?'◉':'○';
     eye.onclick=()=>{const before=o.root.visible;const apply=v=>()=>{o.root.visible=v;ui();};apply(!before)();history.push(apply(before),apply(!before));};row.append(eye);
     const par=document.createElement('button');par.className='scene-parent';par.title=o.root.parent===scene?'Parent to selected':'Unparent';par.textContent=o.root.parent===scene?'⌁':'↗';
-    par.onclick=()=>{if(!state.selected||state.selected===o)return say('Select a different parent object first');const old=o.root.parent;const next=old===scene?state.selected.root:scene;const world=o.root.matrixWorld.clone();next.updateMatrixWorld(true);o.root.removeFromParent();next.add(o.root);o.root.matrix.copy(world);o.root.matrix.decompose(o.root.position,o.root.quaternion,o.root.scale);const apply=p=>()=>{const w=o.root.matrixWorld.clone();o.root.removeFromParent();p.add(o.root);p.updateMatrixWorld(true);o.root.matrix.copy(w);o.root.matrix.decompose(o.root.position,o.root.quaternion,o.root.scale);ui();};history.push(apply(old),apply(next));ui();};
+    par.onclick=()=>{if(!state.selected||state.selected===o)return say('Select a different parent object first');const old=o.root.parent;const next=old===scene?state.selected.root:scene;const apply=p=>()=>{p.attach(o.root);ui();};apply(next)();history.push(apply(old),apply(next));ui();};
     row.append(par);host.append(row);
   }
   if(!objects.length){const n=document.createElement('div');n.textContent='No objects yet';n.style.color='#8290a2';host.append(n);}

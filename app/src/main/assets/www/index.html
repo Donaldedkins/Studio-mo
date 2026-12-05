@@ -124,6 +124,63 @@ body:not(.graph-open) #view{bottom:var(--timeline-height)!important}
 #numericPad .pad-actions button{flex:1}
 @media(max-width:620px){#time{padding-left:6px!important;padding-right:6px!important}#time #play,#time #key,#time #deleteKey,#time #undo,#time #redo{min-width:29px!important;padding:4px 5px!important}.numeric-step{width:27px;min-width:27px}}
 
+
+/* Build 82 refinement: Blender-proportioned dock, unified timeline and inspector. */
+#view{inset:54px 0 var(--timeline-height,44px) 0!important}
+#scenePanel,#panel{background:#191e26f2!important;border:1px solid #35404d!important;border-radius:10px!important;box-shadow:0 8px 24px #0006!important}
+#scenePanel{padding:9px!important}
+#panel{padding:10px!important}
+#scenePanel h4,#panel h4{display:flex;align-items:center;min-height:27px;margin:8px 0 6px!important;padding:5px 7px!important;background:#222a35;border:1px solid #303b48;border-radius:5px;color:#cbd5e1!important;font-size:10px!important;letter-spacing:.1em!important}
+#panel h4:before{content:"▾";margin-right:7px;color:var(--accent)}
+#panel label.numeric-control{font-size:11px!important;margin:8px 0 9px!important}
+.numeric-row{gap:4px!important}
+.numeric-step{width:27px!important;min-width:27px!important;height:27px!important;border-radius:4px!important;font-size:15px!important}
+.numeric-value{height:27px!important;border-radius:4px!important;font-size:11px!important}
+#sceneObjects .scene-row{grid-template-columns:minmax(0,1fr) 26px 26px!important;gap:3px!important}
+#sceneObjects .scene-row>button{height:27px!important;min-height:27px!important;padding:4px 6px!important;border-radius:4px!important;font-size:10px!important}
+#sceneObjects .scene-row .scene-eye,#sceneObjects .scene-row .scene-parent{width:26px!important}
+#time{height:var(--timeline-height,44px)!important;min-height:44px!important;bottom:0!important;padding:12px 10px 5px!important;gap:4px!important;overflow:visible!important;background:#151a21f7!important;border-top:1px solid #3b4653!important;touch-action:none;cursor:ns-resize}
+#timeGrip{top:0!important;height:12px!important}
+#timeToggle{width:40px!important;min-width:40px!important;height:12px!important;padding:0!important;font-size:13px!important;line-height:10px!important;border:0!important;background:transparent!important;color:var(--accent)!important}
+#time #play,#time #key,#time #deleteKey,#time #undo,#time #redo{position:absolute!important;bottom:6px!important;top:auto!important;height:27px!important;min-width:32px!important;padding:3px 8px!important;margin:0!important;border-radius:5px!important;font-size:11px!important;z-index:5}
+#time #play{left:10px!important}
+#time #key{left:58px!important}
+#time #deleteKey{left:100px!important}
+#time #undo{right:52px!important}
+#time #redo{right:10px!important}
+#time #keystrip{display:none!important;left:10px!important;right:10px!important;top:25px!important;height:23px!important;min-height:23px!important;max-height:23px!important;border:1px solid #455363!important;border-radius:4px!important;background:#242b33!important;overflow:visible!important;z-index:4!important;pointer-events:none!important}
+#time #keystrip .keylane{height:21px!important;min-height:21px!important;border:0!important;pointer-events:none!important}
+#time #keystrip .keytick{width:8px!important;height:13px!important;top:4px!important;border:1px solid #ffc56a!important;background:#ff9d25!important;border-radius:2px!important;pointer-events:auto!important;z-index:7!important}
+#time #keystrip .keytick.selected{width:11px!important;height:18px!important;top:2px!important;background:#fff!important;border:2px solid var(--accent)!important}
+#time #scrub{display:none!important;position:absolute!important;left:10px!important;right:62px!important;top:24px!important;width:calc(100% - 72px)!important;height:25px!important;margin:0!important;z-index:6!important;accent-color:var(--accent)!important;background:transparent!important;touch-action:pan-x!important}
+#time #scrub::-webkit-slider-runnable-track{height:3px;background:#697585;border-radius:4px}
+#time #scrub::-webkit-slider-thumb{margin-top:-6px;width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid #18221a;box-shadow:0 0 0 2px #b4f06a44}
+#time #frame{display:none!important;position:absolute!important;top:52px!important;right:12px!important;min-width:60px!important;text-align:right!important;color:var(--accent)!important;font-size:10px!important;font-variant-numeric:tabular-nums!important}
+body.timeline-expanded #time{height:var(--timeline-height)!important;min-height:126px!important;padding-top:12px!important}
+body.timeline-expanded #time #keystrip,body.timeline-expanded #time #scrub,body.timeline-expanded #time #frame{display:block!important}
+body.timeline-expanded #timeToggle{transform:rotate(180deg)}
+#keyActions{position:absolute;top:55px;left:8px;z-index:30;display:flex;gap:4px;padding:4px;background:#202833;border:1px solid var(--accent);border-radius:6px;box-shadow:0 5px 18px #0009}
+#keyActions[hidden]{display:none!important}
+#keyActions button{height:26px;min-width:0;padding:3px 8px!important;font-size:10px!important;border-radius:4px!important}
+#keyActions #keyActionClose{width:25px;padding:0!important}
+#graph{bottom:var(--timeline-height,44px)!important;height:100px!important;z-index:9!important}
+body.graph-open #graph{bottom:var(--timeline-height,44px)!important;height:100px!important}
+body.graph-open #view{bottom:calc(var(--timeline-height,44px) + 100px)!important}
+body:not(.graph-open) #view{bottom:var(--timeline-height,44px)!important}
+#tsr{position:fixed!important;left:10px!important;right:auto!important;top:auto!important;bottom:calc(var(--timeline-height,44px) + 8px)!important;transform:none!important;z-index:11!important;display:flex!important;gap:3px!important;padding:4px!important;background:#171d26ed!important;border:1px solid #3b4653!important;border-radius:7px!important;box-shadow:0 3px 12px #0006!important}
+#tsr button{height:31px!important;min-width:36px!important;padding:4px 8px!important;border-radius:5px!important;font-size:10px!important;font-weight:650!important}
+body.graph-open #tsr{bottom:calc(var(--timeline-height,44px) + 108px)!important}
+#opbar{bottom:calc(var(--timeline-height,44px) + 8px)!important}
+body.graph-open #opbar{bottom:calc(var(--timeline-height,44px) + 108px)!important}
+#stats{left:50%!important;top:58px!important;transform:translateX(-50%)!important}
+@media(max-width:620px){
+ #scenePanel{width:clamp(108px,32vw,168px)!important}
+ #panel{width:clamp(145px,39vw,205px)!important}
+ #time #play,#time #key,#time #deleteKey,#time #undo,#time #redo{height:25px!important;min-width:29px!important;padding:3px 6px!important}
+ #tsr{left:6px!important;gap:2px!important}
+ #tsr button{height:29px!important;min-width:32px!important;padding:3px 6px!important}
+}
+
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body class="atHome">
@@ -154,7 +211,7 @@ body:not(.graph-open) #view{bottom:var(--timeline-height)!important}
   <button class="primary" id="savePrefs" style="margin-top:14px">Apply preferences</button>
  </div>
 </section><canvas id="graph"></canvas>
-<div id="time"><div id="timeResize"></div><div id="timeGrip"><button id="timeToggle" aria-label="Expand animation timeline" title="Expand / collapse timeline">⌃</button></div><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0"><span id="frame">0</span><button id="key">◇+</button><button id="deleteKey">Delete key</button><button id="undo" aria-label="Undo" title="Undo">↶</button><button id="redo" aria-label="Redo" title="Redo">↷</button></div>
+<div id="time"><div id="timeResize"></div><div id="timeGrip"><button id="timeToggle" aria-label="Expand animation timeline" title="Expand / collapse timeline">⌃</button></div><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0" aria-label="Current animation frame"><span id="frame">0</span><button id="key" title="Insert keyframe">◇+</button><button id="deleteKey" title="Delete keyframe">×</button><button id="undo" aria-label="Undo" title="Undo">↶</button><button id="redo" aria-label="Redo" title="Redo">↷</button><div id="keyActions" hidden><button id="keyActionEdit">Edit curve</button><button id="keyActionDelete">Delete key</button><button id="keyActionClose" aria-label="Close">×</button></div></div>
 <div id="stats"></div><div id="tsr"><button data-mode="translate">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="quickkey">◇+</button></div>
 <div id="numericPad" aria-label="Numeric keypad"><input id="numericPadValue" type="text" readonly><div class="padkeys" id="numericPadKeys"></div><div class="pad-actions"><button id="numericPadCancel">Cancel</button><button id="numericPadApply" class="on">Apply</button></div></div><div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>
 <script>window.onerror=(m)=>{const e=document.getElementById('msg');e.style.display='block';e.textContent='Error: '+m};</script>

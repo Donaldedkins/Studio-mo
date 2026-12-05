@@ -503,7 +503,28 @@ function deleteKeyHere() {
   drawGraph();
 }
 function applyTime() {
-  for (const owner in tracks) for (const c in tracks[owner]) writeChannel(owner, c, evaluate(tracks[owner][c], time.t));
+  // Apply object transforms as grouped TRS values. Setting Euler components one
+  // by one repeatedly synchronises through the quaternion and can cause axis drift.
+  for (const owner in tracks) {
+    const set = tracks[owner];
+    if (owner !== 'camera' && owner !== 'light') {
+      const o = objects.find(x => x.id === +owner);
+      if (o) {
+        const value = c => set[c]?.length ? evaluate(set[c], time.t) : null;
+        const px=value('px'), py=value('py'), pz=value('pz');
+        if (px!==null) o.root.position.x=px;
+        if (py!==null) o.root.position.y=py;
+        if (pz!==null) o.root.position.z=pz;
+        const rx=value('rx'), ry=value('ry'), rz=value('rz');
+        if (rx!==null || ry!==null || rz!==null) o.root.rotation.set(rx===null?o.root.rotation.x:rx, ry===null?o.root.rotation.y:ry, rz===null?o.root.rotation.z:rz, o.root.rotation.order);
+        const sx=value('sx'), sy=value('sy'), sz=value('sz');
+        if (sx!==null) o.root.scale.x=sx;
+        if (sy!==null) o.root.scale.y=sy;
+        if (sz!==null) o.root.scale.z=sz;
+      }
+    } else for (const c in set) writeChannel(owner, c, evaluate(set[c], time.t));
+  }
+  updateMotionPath();
   for (const o of objects) {
     if (o.mixer) {
       const d = o.clips[o.clip].duration || 1;
@@ -541,6 +562,28 @@ $('key').onclick = addKey;
 
 // ---------- graph editor ----------
 const graph = { on: false, channel: '', key: null, drag: null, map: null };
+const motionPath = { on: false, line: null, points: null };
+function updateMotionPath() {
+  const owner=ownerId(), set=owner&&tracks[owner], times=new Set();
+  for (const c of ['px','py','pz']) for (const k of set?.[c]||[]) times.add(k.t);
+  const sorted=[...times].sort((a,b)=>a-b);
+  if(!motionPath.on||!owner||owner==='camera'||owner==='light'||sorted.length<2){
+    motionPath.line?.removeFromParent(); motionPath.points?.removeFromParent();
+    motionPath.line?.geometry.dispose(); motionPath.points?.geometry.dispose();
+    motionPath.line=motionPath.points=null; return;
+  }
+  const o=objects.find(x=>x.id===+owner); if(!o)return;
+  const pos=t=>new THREE.Vector3(set.px?.length?evaluate(set.px,t):o.root.position.x,set.py?.length?evaluate(set.py,t):o.root.position.y,set.pz?.length?evaluate(set.pz,t):o.root.position.z);
+  const start=sorted[0],end=sorted[sorted.length-1],samples=[];
+  for(let i=0;i<=100;i++)samples.push(pos(start+(end-start)*i/100));
+  if(!motionPath.line){
+    motionPath.line=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffa629,transparent:true,opacity:.9}));
+    motionPath.points=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xb4f06a,size:.085,sizeAttenuation:true}));
+    scene.add(motionPath.line,motionPath.points);
+  }
+  motionPath.line.geometry.dispose();motionPath.line.geometry=new THREE.BufferGeometry().setFromPoints(samples);
+  motionPath.points.geometry.dispose();motionPath.points.geometry=new THREE.BufferGeometry().setFromPoints(sorted.map(pos));
+}
 function curve() { return tracks[ownerId()]?.[graph.channel]; }
 function drawGraph() {
   const c = $('graph');
@@ -905,8 +948,10 @@ const basePages = {
     button('+ Keyframe', addKey);
     button('Delete key here', deleteKeyHere);
     slider('Length (frames)', time, 'frames', 24, Math.max(600, time.frames), 1, syncTimeline);
-    title('Graph editor');
-    button('Show graph', () => { graph.on = !graph.on; ui(); }, graph.on);
+    title('Animation editors');
+    button(graph.on ? 'Show timeline' : 'Open graph editor', () => { graph.on = !graph.on; ui(); }, graph.on);
+    button(motionPath.on ? 'Hide 3D motion path' : 'Show 3D motion path', () => { motionPath.on = !motionPath.on; updateMotionPath(); ui(); }, motionPath.on);
+    note('The graph editor replaces the timeline while open. The 3D path displays keyed object positions and key points in the viewport.');
     const set = Object.keys(tracks[ownerId()] || {});
     if (!set.length) return note('Move the timeline, change the target, then press +Key.');
     if (!set.includes(graph.channel)) { graph.channel = set[0]; graph.key = null; }
@@ -1008,6 +1053,9 @@ function ui() {
   document.body.classList.toggle('nopanel', panel.hidden);
   for (const b of $('tsr').children) b.className = b.dataset.mode === gizmo.mode ? 'on' : '';
   syncTimeline();
+  $('time').style.display = graph.on ? 'none' : 'flex';
+  $('graph').style.bottom = graph.on ? '0' : '154px';
+  $('graph').style.height = graph.on ? '154px' : '34%';
   drawGraph();
 }
 

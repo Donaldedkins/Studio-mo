@@ -40,25 +40,44 @@ const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.target.set(0, 0.8, 0);
 // Camera objects are viewport-only wireframe gizmos; each owns an independent render camera.
 let activeViewportCameraId = null, renderCameraId = null, cameraBookmark = null;
-const cameraDefaults = { focal:35, iso:100, shutter:60, aperture:2.8, dof:false, focus:5 };
+const cameraDefaults = { focal:35, iso:100, shutter:60, aperture:2.8, dof:false, focus:5, aspect:16/9 };
 function cameraObjects(){return objects.filter(o=>o.kind==='camera');}
 function selectedCamera(){return state.selected?.kind==='camera'?state.selected:cameraObjects()[0]||null;}
 function styleCameraGizmos(){
  for(const o of cameraObjects())o.root.traverse(c=>{if(c.material?.color)c.material.color.setHex(o===state.selected?0xffa329:0x252a30);});
 }
 function renderCameraObject(){return cameraObjects().find(o=>o.id===renderCameraId)||cameraObjects()[0]||null;}
-function makeCameraGizmo(){
+function makeCameraGizmo(aspect=16/9){
  const root=new THREE.Group();root.name='Camera';
- const p=[new THREE.Vector3(-.95,-.64,-2.4),new THREE.Vector3(.95,-.64,-2.4),new THREE.Vector3(.95,.64,-2.4),new THREE.Vector3(-.95,.64,-2.4)],origin=new THREE.Vector3(),lines=[];
+ // Blender-style frustum: four clean rays terminate at the four corners of
+ // the front image plane. The frame itself has only its four perimeter edges.
+ const frameH=1.18,frameW=frameH*Math.max(.5,Math.min(2.5,Number(aspect)||16/9)),z=-2.4;
+ const p=[
+  new THREE.Vector3(-frameW/2,-frameH/2,z),
+  new THREE.Vector3(frameW/2,-frameH/2,z),
+  new THREE.Vector3(frameW/2,frameH/2,z),
+  new THREE.Vector3(-frameW/2,frameH/2,z)
+ ],origin=new THREE.Vector3(),lines=[];
  for(const q of p)lines.push(origin.clone(),q.clone());
  for(let i=0;i<4;i++)lines.push(p[i].clone(),p[(i+1)%4].clone());
- lines.push(p[0].clone(),p[2].clone(),p[1].clone(),p[3].clone());
  const wire=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),new THREE.LineBasicMaterial({color:0xffa329}));
  wire.userData.helper=true;
- const geo=new THREE.BufferGeometry().setFromPoints([p[3],p[2],new THREE.Vector3(0,1.45,-1.15)]);
+ // The orange orientation marker is vertical and coplanar with the image frame.
+ const markerTip=new THREE.Vector3(0,frameH/2+Math.max(.38,frameH*.62),z);
+ const geo=new THREE.BufferGeometry().setFromPoints([p[3],p[2],markerTip]);
  geo.setIndex([0,1,2]);geo.computeVertexNormals();
  const marker=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0xffa329,side:THREE.DoubleSide,depthWrite:false}));
  marker.userData.helper=true;root.add(wire,marker);root.traverse(x=>x.userData.helper=true);return root;
+}
+function rebuildCameraGizmo(o){
+ const root=o.root;
+ for(const child of [...root.children]){
+  root.remove(child);
+  child.traverse(part=>{part.geometry?.dispose();if(Array.isArray(part.material))part.material.forEach(m=>m.dispose());else part.material?.dispose();});
+ }
+ const fresh=makeCameraGizmo(o.cameraSettings?.aspect||16/9);
+ for(const child of [...fresh.children])root.add(child);
+ root.updateMatrixWorld(true);
 }
 function syncCameraObject(){
  const o=cameraObjects().find(x=>x.id===activeViewportCameraId);if(!o)return;
@@ -73,20 +92,21 @@ function syncCameraObject(){
 function cameraView(o){
  if(!o||o.kind!=='camera')return say('Select a camera first');
  if(activeViewportCameraId!==null)syncCameraObject();
- else cameraBookmark={position:camera.position.clone(),quaternion:camera.quaternion.clone(),target:orbit.target.clone()};
+ else cameraBookmark={position:camera.position.clone(),quaternion:camera.quaternion.clone(),target:orbit.target.clone(),fov:camera.fov,aspect:camera.aspect};
  const pos=o.root.getWorldPosition(new THREE.Vector3()),quat=o.root.getWorldQuaternion(new THREE.Quaternion());
  camera.position.copy(pos);camera.quaternion.copy(quat);
+ const settings=o.cameraSettings||cameraDefaults;camera.fov=2*Math.atan(36/(2*(settings.focal||35)))*180/Math.PI;camera.updateProjectionMatrix();
  orbit.target.copy(pos).add(new THREE.Vector3(0,0,-1).applyQuaternion(quat).multiplyScalar(5));
  activeViewportCameraId=o.id;orbit.update();ui();say('Viewing '+o.name);
 }
 function exitCameraView(){
  if(activeViewportCameraId===null)return say('Already in free viewport view');
  syncCameraObject();activeViewportCameraId=null;
- if(cameraBookmark){camera.position.copy(cameraBookmark.position);camera.quaternion.copy(cameraBookmark.quaternion);orbit.target.copy(cameraBookmark.target);cameraBookmark=null;}
+ if(cameraBookmark){camera.position.copy(cameraBookmark.position);camera.quaternion.copy(cameraBookmark.quaternion);orbit.target.copy(cameraBookmark.target);camera.fov=cameraBookmark.fov??40;camera.aspect=cameraBookmark.aspect??camera.aspect;camera.updateProjectionMatrix();cameraBookmark=null;}
  orbit.update();ui();say('Returned to free viewport');
 }
 function createCamera(name='Camera'){
- const root=makeCameraGizmo();root.position.copy(camera.position);root.quaternion.copy(camera.quaternion);
+ const root=makeCameraGizmo(cameraDefaults.aspect);root.position.copy(camera.position);root.quaternion.copy(camera.quaternion);
  const o=add(root,'camera',name);o.cameraSettings={...cameraDefaults};o.renderCamera=new THREE.PerspectiveCamera(40,1,.05,200);
  if(renderCameraId===null)renderCameraId=o.id;select(o);ui();return o;
 }
@@ -687,6 +707,17 @@ $('play').onclick = () => setPlaying(!time.playing);
 $('scrub').oninput = e => { if (time.playing) setPlaying(false); setTime(e.target.value / time.fps); };
 $('key').onclick = addKey;
 $('deleteKey').onclick = deleteSelectedTimelineKey;
+$('keyActionEdit').onclick=()=>{if(!selectedTimelineKey)return;graph.on=true;graph.channel=selectedTimelineKey.channel;graph.key=selectedTimelineKey.key;$('keyActions').hidden=true;ui();};
+$('keyActionDelete').onclick=()=>{$('keyActions').hidden=true;deleteSelectedTimelineKey();};
+$('keyActionClose').onclick=()=>{$('keyActions').hidden=true;};
+function showTimelineKeyActions(){
+ const menu=$('keyActions'),timeBox=$('time').getBoundingClientRect();
+ const selected=$('keystrip').querySelector('.keytick.selected');
+ if(!menu||!selected){if(menu)menu.hidden=true;return;}
+ const r=selected.getBoundingClientRect();
+ const left=Math.max(8,Math.min(timeBox.width-156,r.left-timeBox.left+12));
+ menu.style.left=left+'px';menu.hidden=false;
+}
 function drawTimeline(){
   const strip=$('keystrip'); if(!strip)return;
   strip.replaceChildren();
@@ -711,7 +742,7 @@ function drawTimeline(){
           selectedTimelineKey={owner,channel,key};
           activeKeyGroup=Object.keys(keyGroups[keyTarget]||{}).find(group=>keyGroups[keyTarget][group].includes(channel))||activeKeyGroup;
           graph.channel=channel;graph.key=key;
-          setTime(key.t);drawTimeline();drawGraph();ui();
+          setTime(key.t);drawTimeline();drawGraph();ui();showTimelineKeyActions();
         };
         lane.append(mark);count++;
       }
@@ -1158,6 +1189,8 @@ const basePages = {
     if(activeViewportCameraId!==null)button('Exit to free viewport',exitCameraView);
     button('Set as render camera',()=>setRenderCamera(o.id),renderCameraId===o.id);button('Delete camera',()=>remove(o));
     const s=o.cameraSettings||(o.cameraSettings={...cameraDefaults});
+    title('Image frame');
+    choose([['1.7777778','16:9 Landscape'],['1.3333333','4:3'],['1','1:1 Square'],['0.5625','9:16 Portrait']],String(s.aspect||16/9),v=>{s.aspect=Number(v);rebuildCameraGizmo(o);ui();});
     title('Lens');slider('Focal length (mm)',s,'focal',14,200,1);
     title('Exposure');slider('ISO',s,'iso',50,1600,50);slider('Shutter (1/x s)',s,'shutter',15,500,5);slider('Aperture f/',s,'aperture',1.4,16,.1);
     title('Depth of field');toggle('Depth of field',s,'dof');slider('Focus distance',s,'focus',.5,20,.1);
@@ -1302,7 +1335,7 @@ let timelineDrag = null;
 function setTimelineExpanded(expanded, height) {
   timelineExpanded = !!expanded;
   document.body.classList.toggle('timeline-expanded', timelineExpanded);
-  const h = timelineExpanded ? Math.max(112, Math.min(innerHeight * .48, Number(height) || 132)) : 44;
+  const h = timelineExpanded ? Math.max(126, Math.min(innerHeight * .48, Number(height) || 138)) : 44;
   document.documentElement.style.setProperty('--timeline-height', h + 'px');
   if (graph.on) drawGraph();
   screenSize();

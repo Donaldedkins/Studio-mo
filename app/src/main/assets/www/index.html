@@ -27,8 +27,8 @@ button,select{background:var(--surface2);color:var(--ink);border:1px solid var(-
 #scenePanel{left:10px!important;top:66px!important;bottom:auto!important;width:clamp(118px,19vw,230px)!important;max-height:54vh!important;resize:both;overflow:auto;background:#191e26eF!important;border:1px solid var(--accent)!important;border-radius:14px!important;box-shadow:0 8px 28px #0007}
 #panel{right:10px!important;top:66px!important;bottom:auto!important;width:clamp(150px,22vw,270px)!important;max-height:58vh!important;resize:both;overflow:auto;background:#191e26eF!important;border:1px solid var(--accent)!important;border-radius:14px!important;box-shadow:0 8px 28px #0007}
 #panel input[type=range]{width:calc(100% - 42px);margin-left:34px;height:16px}
-#time{height:154px!important;z-index:8}
-#keystrip{top:34px!important;height:34px!important;overflow:visible!important}
+#time{height:154px!important;z-index:8}#time:before{width:100%;margin-bottom:2px}
+#keystrip{top:34px!important;height:78px!important;overflow:auto!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:0!important}
 .keylane{position:relative;height:20px;min-width:100%;border-top:1px solid #ffffff18}
 .keylane-label{position:absolute;left:2px;top:2px;color:#aeb8c5;font-size:9px;z-index:3;pointer-events:none}
 .keytick{width:9px;height:14px}

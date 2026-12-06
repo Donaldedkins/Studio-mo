@@ -184,6 +184,8 @@ body.graph-open #opbar{bottom:calc(var(--timeline-height,44px) + 108px)!importan
 
 #panel h4{cursor:pointer!important;user-select:none!important}#panel h4:before{display:inline-block;transition:transform .12s ease}#panel h4.collapsed:before{transform:rotate(-90deg)}#panel h4:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 
+body.filament-active,body.filament-active html{background:transparent!important}
+body.filament-active #view{background:transparent!important}
 #renderEnginePad{position:fixed;z-index:45;left:50%;top:50%;transform:translate(-50%,-50%);width:min(270px,88vw);padding:12px;background:#202833;border:1px solid var(--accent);border-radius:12px;box-shadow:0 12px 38px #000b}
 #renderEnginePad[hidden]{display:none!important}
 #renderEnginePad h3{margin:0 0 5px;color:var(--accent);font-size:13px}

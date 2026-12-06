@@ -903,7 +903,7 @@ function applySettings() {
   sun.shadow.radius = light.soft;
 }
 function renderFrame() {
-  if (renderEngineState.selected === 'filament') return;
+  if (renderEngineState.selected === 'filament') { syncFilamentCamera(); return; }
   syncCameraObject();
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
@@ -915,9 +915,19 @@ function filamentViewportBounds() {
   AndroidFilament.setViewportRect(Math.round(r.left*d), Math.round(r.top*d),
     Math.max(1,Math.round(r.width*d)), Math.max(1,Math.round(r.height*d)));
 }
+function syncFilamentCamera() {
+  if (!window.AndroidFilament || renderEngineState.selected !== 'filament') return;
+  const eye = camera.getWorldPosition(new THREE.Vector3());
+  const direction = camera.getWorldDirection(new THREE.Vector3());
+  const target = eye.clone().add(direction.multiplyScalar(10));
+  const up = camera.up.clone().applyQuaternion(camera.quaternion);
+  const rect = $('view').getBoundingClientRect();
+  AndroidFilament.setCamera(eye.x,eye.y,eye.z,target.x,target.y,target.z,
+    up.x,up.y,up.z,camera.fov,rect.width/Math.max(1,rect.height),camera.near,camera.far);
+}
 async function syncFilamentScene() {
   if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
-  const roots = objects.filter(o => o.root && o.root.visible).map(o => o.root);
+  const roots = [ground, sun, ...objects.filter(o => o.root && o.root.visible).map(o => o.root)];
   const glb = await new GLTFExporter().parseAsync(roots, {
     binary: true, animations: objects.flatMap(o => o.clips || [])
   });
@@ -947,18 +957,19 @@ async function setRenderEngine(engine) {
       await syncFilamentScene();
       filamentViewportBounds();
       AndroidFilament.setVisible(true);
-      renderer.domElement.style.visibility = 'hidden';
+      renderer.domElement.style.opacity = '0';
+      syncFilamentCamera();
       renderEngineState.selected = 'filament';
     } catch (error) {
       if (window.AndroidFilament) AndroidFilament.setVisible(false);
-      renderer.domElement.style.visibility = 'visible';
+      renderer.domElement.style.opacity = '1';
       renderEngineState.selected = 'original';
       say('Filament unavailable: ' + error.message);
       return;
     }
   } else {
     if (window.AndroidFilament) AndroidFilament.setVisible(false);
-    renderer.domElement.style.visibility = 'visible';
+    renderer.domElement.style.opacity = '1';
     renderEngineState.selected = 'original';
   }
   try { localStorage.setItem('anora.renderEngine', renderEngineState.selected); } catch {}
@@ -975,21 +986,21 @@ function showRenderEnginePad() {
 function installRenderEngineGesture() {
   let timer = null, startX = 0, startY = 0, triggered = false;
   const raycaster = new THREE.Raycaster(), point = new THREE.Vector2();
-  renderer.domElement.addEventListener('pointerdown', e => {
+  $('view').addEventListener('pointerdown', e => {
     triggered = false; startX = e.clientX; startY = e.clientY;
-    const rect = renderer.domElement.getBoundingClientRect();
+    const rect = $('view').getBoundingClientRect();
     point.set(((e.clientX-rect.left)/rect.width)*2-1, -((e.clientY-rect.top)/rect.height)*2+1);
     raycaster.setFromCamera(point,camera);
     const occupied = objects.some(o => o.root.visible && raycaster.intersectObject(o.root,true).length);
     if (occupied || gizmo.dragging) return;
     timer = setTimeout(() => { triggered = true; orbit.enabled = false; showRenderEnginePad(); }, 620);
   });
-  renderer.domElement.addEventListener('pointermove', e => {
+  $('view').addEventListener('pointermove', e => {
     if (Math.hypot(e.clientX-startX,e.clientY-startY)>9 && timer) { clearTimeout(timer); timer=null; }
   });
   const release = () => { if(timer) clearTimeout(timer); timer=null; if(triggered) orbit.enabled=true; };
-  renderer.domElement.addEventListener('pointerup',release);
-  renderer.domElement.addEventListener('pointercancel',release);
+  $('view').addEventListener('pointerup',release);
+  $('view').addEventListener('pointercancel',release);
 }
 
 function resize(w, h, ratio) {

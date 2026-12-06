@@ -33,7 +33,7 @@ public final class FilamentSceneBridge {
                 pending = null;
                 return false;
             }
-            pending.write(chunk);
+            pending.write(chunk, 0, chunk.length);
             return true;
         } catch (IllegalArgumentException error) {
             pending = null;

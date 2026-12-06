@@ -903,6 +903,7 @@ function applySettings() {
   sun.shadow.radius = light.soft;
 }
 function renderFrame() {
+  if (renderEngineState.selected === 'filament') return;
   syncCameraObject();
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
@@ -949,7 +950,7 @@ async function setRenderEngine(engine) {
       renderer.domElement.style.visibility = 'hidden';
       renderEngineState.selected = 'filament';
     } catch (error) {
-      AndroidFilament?.setVisible(false);
+      if (window.AndroidFilament) AndroidFilament.setVisible(false);
       renderer.domElement.style.visibility = 'visible';
       renderEngineState.selected = 'original';
       say('Filament unavailable: ' + error.message);
@@ -1484,6 +1485,7 @@ const pages = {
     title('Viewport render engine');
     note('Active engine: ' + (renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original'));
     button('Choose viewport render engine',showRenderEnginePad);
+    if (renderEngineState.selected === 'filament') button('Refresh Filament scene',syncFilamentScene);
     title('Active render camera');const list=cameraObjects();
     if(!list.length){note('Rendering is disabled until a camera is added.');button('＋ Add camera',()=>createCamera('Camera'));return;}
     const active=renderCameraObject();panel.append(choose(list.map(c=>[c.id,c.name]),active.id,v=>setRenderCamera(v)));
@@ -1504,6 +1506,7 @@ const pages = {
   'Lighting': function() { basePages.Scene(); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
 };
 $('renderEngineLabel').textContent = renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original';
+$('renderEngineClose').addEventListener('click', () => $('renderEnginePad').hidden = true);
 for (const b of $('renderEnginePad').querySelectorAll('[data-engine]')) {
   b.addEventListener('click', () => setRenderEngine(b.dataset.engine));
 }

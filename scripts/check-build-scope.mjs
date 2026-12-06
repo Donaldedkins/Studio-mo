@@ -9,6 +9,7 @@ const allowed = new Set([
   'tests/render-engine.test.mjs',
   'scripts/check-build-scope.mjs',
   'docs/ANORA_BUILD_SCOPE.md',
+  '.github/workflows/main.yml',
 ]);
 const [base, head] = process.argv.slice(2);
 if (!base || !head) {

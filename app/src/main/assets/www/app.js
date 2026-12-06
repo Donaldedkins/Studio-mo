@@ -1032,7 +1032,107 @@ addEventListener('resize', screenSize);
 
 // ---------- export ----------
 let busy = false;
-const canvasBlob = () => new Promise(r => renderer.domElement.toBlob(r, 'image/png'));
+const canvasBlob = canvas => new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not encode PNG')), 'image/png'));
+function filamentRenderCamera(width,height) {
+  if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
+  const prepared = prepareRenderCamera(width,height);
+  const c = prepared.camera;
+  const eye = c.getWorldPosition(new THREE.Vector3());
+  const direction = c.getWorldDirection(new THREE.Vector3());
+  const target = eye.clone().add(direction.multiplyScalar(10));
+  const up = c.up.clone().applyQuaternion(c.quaternion);
+  AndroidFilament.setCamera(eye.x,eye.y,eye.z,target.x,target.y,target.z,
+    up.x,up.y,up.z,c.fov,width/height,c.near,c.far);
+}
+async function captureFilamentCanvas(width,height) {
+  await syncFilamentScene();
+  filamentRenderCamera(width,height);
+  const encoded = AndroidFilament.captureFrameBase64();
+  if (!encoded) throw new Error('Filament frame readback failed or timed out.');
+  const rect = $('view').getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+  const sourceWidth = Math.max(1,Math.round(rect.width*ratio));
+  const sourceHeight = Math.max(1,Math.round(rect.height*ratio));
+  const binary = atob(encoded), raw = new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++) raw[i]=binary.charCodeAt(i);
+  if(raw.length !== sourceWidth*sourceHeight*4) throw new Error('Filament returned an unexpected pixel buffer size.');
+  const source = document.createElement('canvas');
+  source.width=sourceWidth;source.height=sourceHeight;
+  source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(raw.buffer),sourceWidth,sourceHeight),0,0);
+  const output = document.createElement('canvas');
+  output.width=width;output.height=height;
+  const context=output.getContext('2d');
+  context.drawImage(source,0,0,width,height);
+  syncFilamentCamera();
+  return output;
+}
+function canvasRgbaBottomUp(canvas) {
+  const {width,height}=canvas, rgba=canvas.getContext('2d').getImageData(0,0,width,height).data;
+  const bottomUp=new Uint8Array(rgba.length), stride=width*4;
+  for(let y=0;y<height;y++) bottomUp.set(rgba.subarray(y*stride,(y+1)*stride),(height-1-y)*stride);
+  let binary='';
+  for(let i=0;i<bottomUp.length;i+=0x8000) binary+=String.fromCharCode(...bottomUp.subarray(i,Math.min(i+0x8000,bottomUp.length)));
+  return btoa(binary);
+}
+async function exportFilamentImage(catcher) {
+  if(catcher) return say('Shadow-catcher export is not yet supported by Filament. Choose Beauty PNG; no other renderer will be substituted.');
+  busy=true;hideHelpers();
+  try {
+    const canvas=await captureFilamentCanvas(1920,1080);
+    await saveBlob(await canvasBlob(canvas),'beauty.png');
+  } catch(error) { say('Filament image export failed: '+error.message); }
+  finally { syncFilamentCamera();showHelpers();busy=false; }
+}
+async function exportFilamentSequence() {
+  const count=Math.min(time.frames,240);
+  if(await ask(`Render ${count} frames at 1280×720 using Google Filament?`,['Render','Cancel'])!=='Render')return;
+  setPlaying(false);busy=true;hideHelpers();
+  const files={},old=time.t;
+  try {
+    for(let i=0;i<count;i++){
+      setTime(i/time.fps);
+      const canvas=await captureFilamentCanvas(1280,720);
+      files['frame_'+String(i).padStart(4,'0')+'.png']=new Uint8Array(await (await canvasBlob(canvas)).arrayBuffer());
+      say('Filament rendering '+(i+1)+' / '+count);
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    await saveBlob(new Blob([zipSync(files,{level:0})],{type:'application/zip'}),'frames.zip');
+  } catch(error) { say('Filament sequence export failed: '+error.message); }
+  finally { setTime(old);syncFilamentCamera();showHelpers();busy=false; }
+}
+async function exportFilamentMp4() {
+  if(!window.AndroidSaver||typeof AndroidSaver.startVideo!=='function')return say('MP4 export requires the Anora Android video encoder.');
+  if(renderConfig.shadowCatcher)return say('Filament shadow-catcher MP4 is not yet supported; disable Shadow catcher. No fallback renderer will be used.');
+  if(renderConfig.motionBlur)return say('Filament motion-blur MP4 is not yet supported. Disable Motion blur to render with Filament.');
+  const [width,height]=renderConfig.size.split('x').map(Number);
+  const fps=Math.max(1,Math.min(60,Number(renderConfig.fps)||30));
+  const count=Math.min(1800,Math.max(1,Math.round(time.frames)));
+  if(!renderCameraObject())return say('Add a camera before rendering MP4.');
+  if(await ask(`Render ${count} frames at ${width}×${height}, ${fps} FPS with Google Filament?`,['Render MP4','Cancel'])!=='Render MP4')return;
+  setPlaying(false);busy=true;hideHelpers();
+  const old=time.t;let started=false,failed=null;
+  try {
+    const bitrate=Math.max(1800000,Math.min(12000000,Math.round(width*height*fps*0.09)));
+    if(!AndroidSaver.startVideo(width,height,fps,bitrate))throw new Error('Android could not start the MP4 encoder.');
+    started=true;
+    for(let frame=0;frame<count;frame++){
+      setTime(frame/fps);
+      const canvas=await captureFilamentCanvas(width,height);
+      if(!AndroidSaver.addVideoFrame(canvasRgbaBottomUp(canvas)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
+      say('Filament MP4 · '+(frame+1)+' / '+count);
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    if(!AndroidSaver.finishVideo())throw new Error('MP4 finalization failed.');
+    started=false;say('Filament MP4 ready. Choose a location to save it.');
+  } catch(error) {
+    failed=error;
+    if(started&&AndroidSaver.cancelVideo)AndroidSaver.cancelVideo();
+    say('Filament MP4 export failed: '+error.message);
+  } finally {
+    setTime(old);syncFilamentCamera();showHelpers();busy=false;
+  }
+  if(!failed)say('Filament MP4 ready. Save it using the Android file picker.');
+}
+
 function hideHelpers() {
   editor.exit();
   clearPreview();
@@ -1044,60 +1144,67 @@ function showHelpers() {
   ui();
 }
 async function exportImage(catcher) {
-  if (renderEngineState.selected !== 'original') return say('Final export is blocked: native Filament render readback is not yet connected. No fallback render will be substituted.');
+  if (renderEngineState.selected === 'filament') return exportFilamentImage(catcher);
   busy = true;
   hideHelpers();
   resize(1920, 1080, 1);
   const restore = [], bg = scene.background;
-  if (catcher) {
-    // Objects become invisible blockers; only the shadow on the ground is drawn.
-    scene.background = null;
-    renderer.setClearColor(0, 0);
-    ground.material = new THREE.ShadowMaterial({ opacity: 0.6 });
-    for (const o of objects) for (const m of materialsOf(o)) {
-      restore.push([m, m.colorWrite]);
-      m.colorWrite = false;
+  try {
+    if (catcher) {
+      scene.background = null;
+      renderer.setClearColor(0, 0);
+      ground.material = new THREE.ShadowMaterial({ opacity: 0.6 });
+      for (const o of objects) for (const m of materialsOf(o)) {
+        restore.push([m, m.colorWrite]);
+        m.colorWrite = false;
+      }
     }
+    applySettings();renderFinalFrame(1920,1080);
+    const blob = await new Promise(r => renderer.domElement.toBlob(r, 'image/png'));
+    if (!blob) throw new Error('Could not encode PNG');
+    await saveBlob(blob, catcher ? 'shadow_catcher.png' : 'beauty.png');
+  } catch(error) { say('Image export failed: '+error.message); }
+  finally {
+    if (catcher) {
+      ground.material = groundMat;
+      scene.background = bg;
+      restore.forEach(([m, v]) => m.colorWrite = v);
+      renderer.setClearColor(0x000000,1);
+    }
+    showHelpers();
+    busy = false;
   }
-  applySettings();renderFinalFrame(1920,1080);
-  const blob = await canvasBlob();
-  if (catcher) {
-    ground.material = groundMat;
-    scene.background = bg;
-    restore.forEach(([m, v]) => m.colorWrite = v);
-  }
-  showHelpers();
-  busy = false;
-  await saveBlob(blob, catcher ? 'shadow_catcher.png' : 'beauty.png');
 }
 async function exportSequence() {
-  if (renderEngineState.selected !== 'original') return say('Sequence export is blocked until the selected native engine has a verified frame-capture path.');
+  if (renderEngineState.selected === 'filament') return exportFilamentSequence();
   const count = Math.min(time.frames, 240);
   if (await ask(`Render ${count} frames at 1280×720? This can take several minutes.`, ['Render', 'Cancel']) !== 'Render') return;
   setPlaying(false);
   busy = true;
   hideHelpers();
   const files = {}, old = time.t;
-  resize(1280, 720, 1);
-  for (let i = 0; i < count; i++) {
-    setTime(i / time.fps);
-    await Promise.all(objects.filter(o => o.video?.seeking).map(o => new Promise(r => {
-      o.video.addEventListener('seeked', r, { once: true });
-      setTimeout(r, 1000);
-    })));
-    objects.forEach(o => { if (o.video) o.root.material.map.needsUpdate = true; });
-    renderFinalFrame(1280,720);
-    files['frame_' + String(i).padStart(4, '0') + '.png'] = new Uint8Array(await (await canvasBlob()).arrayBuffer());
-    say('Rendering ' + (i + 1) + '/' + count);
-    await new Promise(r => setTimeout(r));
-  }
-  setTime(old);
-  showHelpers();
-  busy = false;
-  await saveBlob(new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), 'frames.zip');
+  try {
+    resize(1280, 720, 1);
+    for (let i = 0; i < count; i++) {
+      setTime(i / time.fps);
+      await Promise.all(objects.filter(o => o.video?.seeking).map(o => new Promise(r => {
+        o.video.addEventListener('seeked', r, { once: true });
+        setTimeout(r, 1000);
+      })));
+      objects.forEach(o => { if (o.video) o.root.material.map.needsUpdate = true; });
+      renderFinalFrame(1280,720);
+      const blob=await new Promise(r=>renderer.domElement.toBlob(r,'image/png'));
+      if(!blob)throw new Error('PNG encoding failed on frame '+(i+1));
+      files['frame_' + String(i).padStart(4, '0') + '.png'] = new Uint8Array(await blob.arrayBuffer());
+      say('Rendering ' + (i + 1) + '/' + count);
+      await new Promise(r => setTimeout(r));
+    }
+    await saveBlob(new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), 'frames.zip');
+  } catch(error) { say('Sequence export failed: '+error.message); }
+  finally { setTime(old);showHelpers();busy=false; }
 }
 async function exportMp4() {
-  if (renderEngineState.selected !== 'original') return say('MP4 export is blocked until the selected native engine has a verified frame-capture path.');
+  if (renderEngineState.selected === 'filament') return exportFilamentMp4();
   if (!window.AndroidSaver || typeof AndroidSaver.startVideo !== 'function') {
     return say('MP4 export requires the Anora Android video encoder.');
   }

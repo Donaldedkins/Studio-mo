@@ -63,7 +63,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish Anora 3D APK
-        if: github.ref != 'refs/heads/anora-render-engine-isolated-2026-12-06'
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

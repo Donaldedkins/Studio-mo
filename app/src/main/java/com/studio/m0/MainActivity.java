@@ -12,6 +12,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.WindowManager;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import com.studio.m0.render.FilamentRenderer;
+import com.studio.m0.render.FilamentSceneBridge;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -35,6 +39,8 @@ import java.nio.ByteBuffer;
 public class MainActivity extends Activity {
     private static final int PICK = 1, SAVE = 2;
     private WebView web;
+    private FrameLayout root;
+    private FilamentRenderer filamentRenderer;
     private ValueCallback<Uri[]> chooser;
     private FileOutputStream saveStream;
     private File saveFile;
@@ -48,6 +54,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        root = new FrameLayout(this);
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -97,7 +104,11 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        setContentView(web);
+        root.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        filamentRenderer = new FilamentRenderer(this, root);
+        web.addJavascriptInterface(new FilamentSceneBridge(filamentRenderer), "AndroidFilament");
+        setContentView(root);
         web.loadUrl("https://app.local/index.html");
     }
 
@@ -362,4 +373,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onDestroy() {
+        if (filamentRenderer != null) filamentRenderer.dispose();
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
 }

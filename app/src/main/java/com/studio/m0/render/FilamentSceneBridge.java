@@ -79,26 +79,30 @@ public final class FilamentSceneBridge {
             byte[] chunk = Base64.decode(base64, Base64.DEFAULT);
             if ((long) pending.size() + chunk.length > MAX_SCENE_BYTES) {
                 pending = null;
+                lastError = "Scene snapshot exceeds the 16 MB transfer limit";
                 return false;
             }
             pending.write(chunk, 0, chunk.length);
             return true;
         } catch (IllegalArgumentException error) {
             pending = null;
-            lastError = "Scene snapshot exceeded the 16 MB transfer limit";
+            lastError = "Invalid base64 data in scene snapshot chunk";
             return false;
         }
     }
 
     @JavascriptInterface
     public synchronized boolean finishScene() {
-        if (pending == null) return false;
+        if (pending == null) { lastError = "No scene snapshot was received"; return false; }
         byte[] bytes = pending.toByteArray();
         pending = null;
         CountDownLatch complete = new CountDownLatch(1);
         AtomicReference<RuntimeException> failure = new AtomicReference<>();
         final FilamentRenderer target;
-        try { target = ensureRenderer(); } catch (RuntimeException error) { lastError = error.getMessage(); return false; }
+        try { target = ensureRenderer(); } catch (RuntimeException | LinkageError error) {
+            lastError = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+            return false;
+        }
         target.getSurfaceView().post(() -> {
             try {
                 target.loadGlb(bytes);

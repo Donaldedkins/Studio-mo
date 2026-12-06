@@ -154,6 +154,29 @@ public class MainActivity extends Activity {
                 startActivityForResult(i, SAVE);
             });
         }
+
+        // These methods must live on the exact object registered with WebView.
+        // MainActivity-level @JavascriptInterface methods are not exposed when
+        // the registered object is an instance of this inner Saver class.
+        @JavascriptInterface
+        public boolean startVideo(int width, int height, int fps, int bitrate) {
+            return MainActivity.this.startVideo(width, height, fps, bitrate);
+        }
+
+        @JavascriptInterface
+        public boolean addVideoFrame(String base64Rgba) {
+            return MainActivity.this.addVideoFrame(base64Rgba);
+        }
+
+        @JavascriptInterface
+        public boolean finishVideo() {
+            return MainActivity.this.finishVideo();
+        }
+
+        @JavascriptInterface
+        public void cancelVideo() {
+            MainActivity.this.cancelVideo();
+        }
     }
 
 

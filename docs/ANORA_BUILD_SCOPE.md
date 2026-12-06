@@ -34,5 +34,5 @@ All other files and directories remain protected, including manifest, resources,
 2. Run JavaScript syntax checks.
 3. Run the exact changed-file allowlist check against base and head commits.
 4. Resolve Gradle dependency and Java compilation issues before claiming a successful build.
-5. Test on-device surface lifecycle, scene synchronisation, switching, memory and export routing.
+5. Test on-device surface lifecycle, scene synchronisation, switching, RGBA readback orientation, memory and all supported export paths.
 6. Review the exact diff. Do not merge or publish an APK without separate explicit approval.

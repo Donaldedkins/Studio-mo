@@ -116,7 +116,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
 
     public void setVisible(boolean visible) {
         if (disposed) return;
-        surfaceView.setVisibility(visible ? View.VISIBLE : SurfaceView.GONE);
+        surfaceView.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (visible) schedule(); else stopFrames();
     }
 
@@ -138,7 +138,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     }
 
     private void schedule() {
-        if (!running && !disposed && surfaceView.getVisibility() == SurfaceView.VISIBLE) {
+        if (!running && !disposed && surfaceView.getVisibility() == View.VISIBLE) {
             running = true;
             Choreographer.getInstance().postFrameCallback(this);
         }
@@ -151,7 +151,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
 
     @Override public void doFrame(long frameTimeNanos) {
         running = false;
-        if (disposed || surfaceView.getVisibility() != SurfaceView.VISIBLE ||
+        if (disposed || surfaceView.getVisibility() != View.VISIBLE ||
                 swapChain == null || !uiHelper.isReadyToRender()) return;
         if (renderer.beginFrame(swapChain, frameTimeNanos)) {
             renderer.render(filamentView);

@@ -373,8 +373,16 @@ public class MainActivity extends Activity {
         });
     }
 
-    @Override protected void onPause() { super.onPause(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onPause() {
+        super.onPause();
+        web.onPause();
+        if (filamentRenderer != null) filamentRenderer.pause();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        web.onResume();
+        if (filamentRenderer != null) filamentRenderer.resume();
+    }
     @Override protected void onDestroy() {
         if (filamentRenderer != null) filamentRenderer.dispose();
         if (web != null) web.destroy();

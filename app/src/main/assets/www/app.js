@@ -967,7 +967,6 @@ async function setRenderEngine(engine) {
       renderer.domElement.style.opacity = '1';
     document.documentElement.classList.remove('filament-active');
       document.body.classList.remove('filament-active');
-      document.body.classList.remove('filament-active');
       renderEngineState.selected = 'original';
       $('renderEngineLabel').textContent = 'Anora Original';
       try { localStorage.setItem('anora.renderEngine','original'); } catch {}
@@ -977,6 +976,8 @@ async function setRenderEngine(engine) {
   } else {
     if (window.AndroidFilament) AndroidFilament.setVisible(false);
     renderer.domElement.style.opacity = '1';
+    document.documentElement.classList.remove('filament-active');
+    document.body.classList.remove('filament-active');
     renderEngineState.selected = 'original';
   }
   try { localStorage.setItem('anora.renderEngine', renderEngineState.selected); } catch {}

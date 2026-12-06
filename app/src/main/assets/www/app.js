@@ -9,6 +9,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
@@ -929,11 +930,15 @@ function syncFilamentCamera() {
 async function syncFilamentScene() {
   if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
   const roots = [ground, sun, ...objects.filter(o => o.root && o.root.visible).map(o => o.root)];
-  const glb = await new GLTFExporter().parseAsync(roots, {
+  // GLTFExporter accepts a Scene/Object3D, not an array. Clone into an isolated
+  // snapshot so exporting never reparents or temporarily removes live editor objects.
+  const snapshot = new THREE.Scene();
+  for (const root of roots) snapshot.add(cloneSkeleton(root));
+  const glb = await new GLTFExporter().parseAsync(snapshot, {
     binary: true, animations: objects.flatMap(o => o.clips || [])
   });
   const bytes = new Uint8Array(glb);
-  if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('Scene snapshot exceeds the 48 MB mobile transfer limit.');
+  if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('Scene snapshot exceeds the 16 MB mobile transfer limit.');
   if (!AndroidFilament.beginScene()) throw new Error('Could not begin Filament scene transfer.');
   const chunkSize = 192 * 1024;
   for (let i=0;i<bytes.length;i+=chunkSize) {
@@ -945,7 +950,10 @@ async function syncFilamentScene() {
       throw new Error('Filament scene transfer failed.');
     }
   }
-  if (!AndroidFilament.finishScene()) throw new Error('Filament could not load the scene snapshot.');
+  if (!AndroidFilament.finishScene()) {
+    const detail = typeof AndroidFilament.getLastError === 'function' ? AndroidFilament.getLastError() : '';
+    throw new Error(detail || 'Filament could not load the scene snapshot.');
+  }
 }
 async function setRenderEngine(engine) {
   if (engine === 'advanced') {

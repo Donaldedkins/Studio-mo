@@ -150,6 +150,8 @@ const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
 const prefs = Object.assign({quality:'balanced', shadows:true, resolution:'0.8', diagnostics:true, remember:true}, (()=>{try{return JSON.parse(localStorage.getItem('anora.v04.preferences')||'{}')}catch{return {}}})());
 const time = { t: 0, fps: 24, frames: 120, playing: false };
 const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, shadowCatcher: false };
+const renderEngineState = { selected: (() => { try { return localStorage.getItem('anora.renderEngine') || 'original'; } catch { return 'original'; } })() };
+
 const state = { tab: 'Solid', selected: null, preview: true, home: true, projectName: 'Untitled Project' };
 const objects = [];
 const ownerOf = new WeakMap();
@@ -905,6 +907,90 @@ function renderFrame() {
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
 }
+function filamentViewportBounds() {
+  if (!window.AndroidFilament) return;
+  const r = $('view').getBoundingClientRect();
+  const d = window.devicePixelRatio || 1;
+  AndroidFilament.setViewportRect(Math.round(r.left*d), Math.round(r.top*d),
+    Math.max(1,Math.round(r.width*d)), Math.max(1,Math.round(r.height*d)));
+}
+async function syncFilamentScene() {
+  if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
+  const roots = objects.filter(o => o.root && o.root.visible).map(o => o.root);
+  const glb = await new GLTFExporter().parseAsync(roots, {
+    binary: true, animations: objects.flatMap(o => o.clips || [])
+  });
+  const bytes = new Uint8Array(glb);
+  if (bytes.byteLength > 48 * 1024 * 1024) throw new Error('Scene snapshot exceeds the 48 MB mobile transfer limit.');
+  if (!AndroidFilament.beginScene()) throw new Error('Could not begin Filament scene transfer.');
+  const chunkSize = 192 * 1024;
+  for (let i=0;i<bytes.length;i+=chunkSize) {
+    const part = bytes.subarray(i,Math.min(bytes.length,i+chunkSize));
+    let binary = '';
+    for (let j=0;j<part.length;j++) binary += String.fromCharCode(part[j]);
+    if (!AndroidFilament.sceneChunk(btoa(binary))) {
+      AndroidFilament.cancelScene();
+      throw new Error('Filament scene transfer failed.');
+    }
+  }
+  if (!AndroidFilament.finishScene()) throw new Error('Filament could not load the scene snapshot.');
+}
+async function setRenderEngine(engine) {
+  if (engine === 'advanced') {
+    say('Anora Advanced is still under development; Original remains active.');
+    return;
+  }
+  if (engine === 'filament') {
+    try {
+      say('Preparing scene for Google Filament…');
+      await syncFilamentScene();
+      filamentViewportBounds();
+      AndroidFilament.setVisible(true);
+      renderer.domElement.style.visibility = 'hidden';
+      renderEngineState.selected = 'filament';
+    } catch (error) {
+      AndroidFilament?.setVisible(false);
+      renderer.domElement.style.visibility = 'visible';
+      renderEngineState.selected = 'original';
+      say('Filament unavailable: ' + error.message);
+      return;
+    }
+  } else {
+    if (window.AndroidFilament) AndroidFilament.setVisible(false);
+    renderer.domElement.style.visibility = 'visible';
+    renderEngineState.selected = 'original';
+  }
+  try { localStorage.setItem('anora.renderEngine', renderEngineState.selected); } catch {}
+  $('renderEngineLabel').textContent = renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original';
+  $('renderEnginePad').hidden = true;
+  say('Viewport renderer: ' + (renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original'));
+}
+function showRenderEnginePad() {
+  $('renderEnginePad').hidden = false;
+  $('renderEnginePad').style.left = '50%';
+  $('renderEnginePad').style.top = '50%';
+  $('renderEnginePad').style.transform = 'translate(-50%,-50%)';
+}
+function installRenderEngineGesture() {
+  let timer = null, startX = 0, startY = 0, triggered = false;
+  const raycaster = new THREE.Raycaster(), point = new THREE.Vector2();
+  renderer.domElement.addEventListener('pointerdown', e => {
+    triggered = false; startX = e.clientX; startY = e.clientY;
+    const rect = renderer.domElement.getBoundingClientRect();
+    point.set(((e.clientX-rect.left)/rect.width)*2-1, -((e.clientY-rect.top)/rect.height)*2+1);
+    raycaster.setFromCamera(point,camera);
+    const occupied = objects.some(o => o.root.visible && raycaster.intersectObject(o.root,true).length);
+    if (occupied || gizmo.dragging) return;
+    timer = setTimeout(() => { triggered = true; orbit.enabled = false; showRenderEnginePad(); }, 620);
+  });
+  renderer.domElement.addEventListener('pointermove', e => {
+    if (Math.hypot(e.clientX-startX,e.clientY-startY)>9 && timer) { clearTimeout(timer); timer=null; }
+  });
+  const release = () => { if(timer) clearTimeout(timer); timer=null; if(triggered) orbit.enabled=true; };
+  renderer.domElement.addEventListener('pointerup',release);
+  renderer.domElement.addEventListener('pointercancel',release);
+}
+
 function resize(w, h, ratio) {
   ratio = Math.min(ratio, Number(prefs.resolution || 0.8) * (prefs.quality === 'high' ? 1.5 : prefs.quality === 'low' ? 0.75 : 1.15));
   renderer.setPixelRatio(ratio);
@@ -917,6 +1003,7 @@ function resize(w, h, ratio) {
 const screenSize = () => {
   const box = $('view').getBoundingClientRect();
   resize(Math.max(1, box.width), Math.max(1, box.height), Math.min(devicePixelRatio, 1.5));
+  filamentViewportBounds();
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   drawGraph();
@@ -937,6 +1024,7 @@ function showHelpers() {
   ui();
 }
 async function exportImage(catcher) {
+  if (renderEngineState.selected !== 'original') return say('Final export is blocked: native Filament render readback is not yet connected. No fallback render will be substituted.');
   busy = true;
   hideHelpers();
   resize(1920, 1080, 1);
@@ -963,6 +1051,7 @@ async function exportImage(catcher) {
   await saveBlob(blob, catcher ? 'shadow_catcher.png' : 'beauty.png');
 }
 async function exportSequence() {
+  if (renderEngineState.selected !== 'original') return say('Sequence export is blocked until the selected native engine has a verified frame-capture path.');
   const count = Math.min(time.frames, 240);
   if (await ask(`Render ${count} frames at 1280×720? This can take several minutes.`, ['Render', 'Cancel']) !== 'Render') return;
   setPlaying(false);
@@ -988,6 +1077,7 @@ async function exportSequence() {
   await saveBlob(new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), 'frames.zip');
 }
 async function exportMp4() {
+  if (renderEngineState.selected !== 'original') return say('MP4 export is blocked until the selected native engine has a verified frame-capture path.');
   if (!window.AndroidSaver || typeof AndroidSaver.startVideo !== 'function') {
     return say('MP4 export requires the Anora Android video encoder.');
   }
@@ -1391,6 +1481,9 @@ const pages = {
   },
   'Animation': basePages.Animate,
   'Render': function() {
+    title('Viewport render engine');
+    note('Active engine: ' + (renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original'));
+    button('Choose viewport render engine',showRenderEnginePad);
     title('Active render camera');const list=cameraObjects();
     if(!list.length){note('Rendering is disabled until a camera is added.');button('＋ Add camera',()=>createCamera('Camera'));return;}
     const active=renderCameraObject();panel.append(choose(list.map(c=>[c.id,c.name]),active.id,v=>setRenderCamera(v)));
@@ -1410,6 +1503,12 @@ const pages = {
   },
   'Lighting': function() { basePages.Scene(); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
 };
+$('renderEngineLabel').textContent = renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original';
+for (const b of $('renderEnginePad').querySelectorAll('[data-engine]')) {
+  b.addEventListener('click', () => setRenderEngine(b.dataset.engine));
+}
+installRenderEngineGesture();
+if (renderEngineState.selected === 'filament') setRenderEngine('filament');
 for (const name of Object.keys(pages)) {
   const b = document.createElement('button');
   b.textContent = name;

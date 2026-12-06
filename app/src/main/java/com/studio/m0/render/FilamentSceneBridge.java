@@ -82,6 +82,25 @@ public final class FilamentSceneBridge {
         renderer.getSurfaceView().post(() -> renderer.setViewportBounds(left, top, width, height));
     }
 
+    /** Capture one native Filament frame and return tightly packed RGBA bytes as base64. */
+    @JavascriptInterface
+    public String captureFrameBase64() {
+        CountDownLatch complete = new CountDownLatch(1);
+        AtomicReference<byte[]> pixels = new AtomicReference<>();
+        renderer.getSurfaceView().post(() -> renderer.captureFrame(result -> {
+            pixels.set(result);
+            complete.countDown();
+        }));
+        try {
+            if (!complete.await(20, TimeUnit.SECONDS)) return "";
+            byte[] result = pixels.get();
+            return result == null ? "" : Base64.encodeToString(result, Base64.NO_WRAP);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return "";
+        }
+    }
+
     @JavascriptInterface
     public synchronized void cancelScene() {
         pending = null;

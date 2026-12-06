@@ -4,7 +4,8 @@ import android.app.Activity;
 import android.view.Choreographer;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.TextureView
+import android.view.TextureView;
+import android.view.View;
 import android.widget.FrameLayout;
 
 import com.google.android.filament.Camera;
@@ -50,7 +51,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         Filament.init();
         surfaceView = new TextureView(activity);
         surfaceView.setOpaque(true);
-        surfaceView.setVisibility(SurfaceView.GONE);
+        surfaceView.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         host.addView(surfaceView, lp);
@@ -106,7 +107,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
 
     public void setVisible(boolean visible) {
         if (disposed) return;
-        surfaceView.setVisibility(visible ? SurfaceView.VISIBLE : SurfaceView.GONE);
+        surfaceView.setVisibility(visible ? View.VISIBLE : SurfaceView.GONE);
         if (visible) schedule(); else stopFrames();
     }
 

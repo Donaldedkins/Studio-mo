@@ -1,7 +1,7 @@
 # Anora incremental build scope policy
 
 ## Current approved task
-MP4 video rendering: Android MediaCodec AVC encoding and MP4 muxing, render settings UI, and JavaScript frame rendering. The user explicitly approved the native bridge and the scope-checker update.
+Build 96: camera and animation workflow, scene/modeling tools, rendering and MP4 export, undo/redo, and interface controls. The user explicitly approved the nine listed source, test, scope, and documentation files.
 
 ## Allowed changed paths
 - app/src/main/assets/www/app.js
@@ -16,7 +16,7 @@ Do not modify:
 - app/build.gradle, settings.gradle, Gradle wrapper and dependency files
 - Android manifest, signing, SDK, release configuration
 - styles.css
-- mesh.js, editor.js, animation engine, project/import/export modules
+- project/import/export modules
 
 ## Required build process
 1. Read this policy and the current task request.
@@ -33,7 +33,7 @@ Do not modify:
 - Encode frames rendered by the existing Three.js scene from the single active render camera.
 - Keep video export bounded by device memory and provide progress/cancel feedback.
 - FPS, output dimensions/aspect ratio, motion blur and catcher options must be exposed in the Render panel.
-- Do not modify Gradle, manifest, resources, signing, SDK, mesh editor, animation engine or unrelated modules.
+- Do not modify Gradle, manifest, resources, signing, SDK, styles.css, or unrelated modules.
 - Light catcher output must not be presented as implemented unless the render pipeline actually produces it. If unsupported, label it clearly rather than showing a nonfunctional option.
 
 ## Explicit exclusions

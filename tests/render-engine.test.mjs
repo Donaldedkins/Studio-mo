@@ -67,3 +67,20 @@ test('Android app startup does not eagerly initialize the optional native GPU re
   assert.match(bridge, /activity\.runOnUiThread/);
   assert.match(bridge, /Filament GPU initialization failed/);
 });
+
+
+test('Filament snapshot export wraps cloned scene roots in a valid Three.js Scene', () => {
+  assert.match(app, /import \{ clone as cloneSkeleton \} from 'three\/addons\/utils\/SkeletonUtils\.js'/);
+  assert.match(app, /const snapshot = new THREE\.Scene\(\)/);
+  assert.match(app, /snapshot\.add\(cloneSkeleton\(root\)\)/);
+  assert.match(app, /parseAsync\(snapshot,/);
+  assert.doesNotMatch(app, /parseAsync\(roots,/);
+  assert.match(app, /16 MB mobile transfer limit/);
+});
+
+test('Filament snapshot failures expose native loader diagnostics to the viewport', () => {
+  assert.match(bridge, /volatile String lastError/);
+  assert.match(bridge, /public String getLastError\(\)/);
+  assert.match(app, /AndroidFilament\.getLastError\(\)/);
+  assert.match(bridge, /Timed out loading the GLB snapshot/);
+});

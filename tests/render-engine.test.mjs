@@ -22,9 +22,12 @@ test('Filament scene transfer is bounded and native GLB loading is explicit', ()
 });
 
 test('exports cannot silently fall back when Filament is selected', () => {
-  assert.match(app, /async function exportImage\(catcher\) \{\s*if \(renderEngineState\.selected !== 'original'\)/);
-  assert.match(app, /async function exportSequence\(\) \{\s*if \(renderEngineState\.selected !== 'original'\)/);
-  assert.match(app, /async function exportMp4\(\) \{\s*if \(renderEngineState\.selected !== 'original'\)/);
+  assert.match(app, /if \(renderEngineState\.selected === 'filament'\) return exportFilamentImage\(catcher\)/);
+  assert.match(app, /if \(renderEngineState\.selected === 'filament'\) return exportFilamentSequence\(\)/);
+  assert.match(app, /if \(renderEngineState\.selected === 'filament'\) return exportFilamentMp4\(\)/);
+  assert.match(app, /AndroidFilament\.captureFrameBase64\(\)/);
+  assert.match(app, /await syncFilamentScene\(\)/);
+  assert.match(app, /canvasRgbaBottomUp/);
 });
 
 test('native Filament camera and viewport are kept separate from the WebView authoring layer', () => {
@@ -32,4 +35,21 @@ test('native Filament camera and viewport are kept separate from the WebView aut
   assert.match(nativeRenderer, /camera\.lookAt/);
   assert.match(app, /AndroidFilament\.setCamera/);
   assert.match(html, /filament-active/);
+});
+
+
+test('native Filament readback is bounded to the active surface and uses RGBA', () => {
+  assert.match(nativeRenderer, /public void captureFrame\(Consumer<byte\[]> callback\)/);
+  assert.match(nativeRenderer, /renderer\.readPixels\(0, 0, width, height, descriptor\)/);
+  assert.match(nativeRenderer, /Texture\.Format\.RGBA/);
+  assert.match(bridge, /public String captureFrameBase64\(\)/);
+  assert.match(bridge, /Base64\.encodeToString\(result, Base64\.NO_WRAP\)/);
+});
+
+test('Filament exports preserve renderer selection and refuse unsupported special passes', () => {
+  assert.match(app, /exportFilamentImage/);
+  assert.match(app, /exportFilamentSequence/);
+  assert.match(app, /exportFilamentMp4/);
+  assert.match(app, /Shadow-catcher export is not yet supported by Filament/);
+  assert.match(app, /Filament motion-blur MP4 is not yet supported/);
 });

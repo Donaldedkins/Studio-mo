@@ -119,11 +119,65 @@ function prepareRenderCamera(width,height){
  renderer.toneMappingExposure=(s.iso/100)*(60/s.shutter)*(2.8/(s.aperture||2.8))**2;
  return {object:o,camera:c,settings:s};
 }
-function renderFinalFrame(width,height){
- applySettings();
- const {camera:renderCam}=prepareRenderCamera(width,height),hidden=[];
- for(const o of cameraObjects()){hidden.push([o.root,o.root.visible]);o.root.visible=false;}
- try{renderer.render(scene,renderCam);}finally{hidden.forEach(([root,visible])=>root.visible=visible);}
+// A render snapshot is detached from the editable viewport scene. Geometry is
+// shared read-only; materials, object transforms, camera and lighting are copied.
+function createRenderSnapshot(width,height){
+ const savedTime=time.t;
+ try{
+  time.t=0;
+  applyTime();
+  applySettings();
+  scene.updateMatrixWorld(true);
+  const renderScene=scene.clone(true);
+  const roots=new Map();
+  renderScene.traverse(node=>{
+   if(node.userData?.anoraObjectId!==undefined)roots.set(String(node.userData.anoraObjectId),node);
+   if(node.isMesh && node.material){
+    node.material=Array.isArray(node.material)?node.material.map(m=>m.clone()):node.material.clone();
+   }
+  });
+  for(const o of cameraObjects()){
+   const root=roots.get(String(o.id));
+   if(root)root.visible=false;
+  }
+  if(renderScene.background?.isColor)renderScene.background=renderScene.background.clone();
+  const source=prepareRenderCamera(width,height);
+  const renderCamera=source.camera.clone();
+  renderCamera.position.copy(source.camera.position);
+  renderCamera.quaternion.copy(source.camera.quaternion);
+  renderCamera.aspect=width/height;
+  renderCamera.updateProjectionMatrix();
+  const snapshotTracks=JSON.parse(JSON.stringify(tracks));
+  const exposure=renderer.toneMappingExposure;
+  return {scene:renderScene,camera:renderCamera,roots,tracks:snapshotTracks,exposure,width,height};
+ }finally{
+  time.t=savedTime;
+  applyTime();
+ }
+}
+function renderSnapshotFrame(snapshot,seconds){
+ for(const [owner,set] of Object.entries(snapshot.tracks)){
+  if(owner==='camera'||owner==='light')continue;
+  const root=snapshot.roots.get(owner);
+  if(!root)continue;
+  const value=c=>set[c]?.length?evaluate(set[c],seconds):null;
+  const px=value('px'),py=value('py'),pz=value('pz');
+  if(px!==null)root.position.x=px;
+  if(py!==null)root.position.y=py;
+  if(pz!==null)root.position.z=pz;
+  const rx=value('rx'),ry=value('ry'),rz=value('rz');
+  if(rx!==null||ry!==null||rz!==null)root.rotation.set(rx===null?root.rotation.x:rx,ry===null?root.rotation.y:ry,rz===null?root.rotation.z:rz,root.rotation.order);
+  const sx=value('sx'),sy=value('sy'),sz=value('sz');
+  if(sx!==null)root.scale.x=sx;
+  if(sy!==null)root.scale.y=sy;
+  if(sz!==null)root.scale.z=sz;
+ }
+ renderer.toneMappingExposure=snapshot.exposure;
+ renderer.render(snapshot.scene,snapshot.camera);
+}
+function renderFinalFrame(width,height,snapshot,seconds=time.t){
+ if(!snapshot) snapshot=createRenderSnapshot(width,height);
+ renderSnapshotFrame(snapshot,seconds);
 }
 
 const sun = new THREE.DirectionalLight(0xffffff, 2);
@@ -249,6 +303,7 @@ function detach(o) {
 }
 function add(root, kind, name) {
   const o = { id: nextId++, root, kind, name: name + ' ' + (nextId - 1), mixer: null, clips: [], clip: 0, mesh: null, video: null };
+  root.userData.anoraObjectId = o.id;
   root.traverse(c => { if (c.isMesh && kind !== 'media') { c.castShadow = c.receiveShadow = true; } ownerOf.set(c, o); });
   attach(o);
   history.push(() => detach(o), () => attach(o));
@@ -951,7 +1006,7 @@ async function exportImage(catcher) {
       m.colorWrite = false;
     }
   }
-  applySettings();renderFinalFrame(1920,1080);
+  const snapshot=createRenderSnapshot(1920,1080);renderFinalFrame(1920,1080,snapshot,time.t);
   const blob = await canvasBlob();
   if (catcher) {
     ground.material = groundMat;
@@ -970,6 +1025,7 @@ async function exportSequence() {
   hideHelpers();
   const files = {}, old = time.t;
   resize(1280, 720, 1);
+  const snapshot=createRenderSnapshot(1280,720);
   for (let i = 0; i < count; i++) {
     setTime(i / time.fps);
     await Promise.all(objects.filter(o => o.video?.seeking).map(o => new Promise(r => {
@@ -977,7 +1033,7 @@ async function exportSequence() {
       setTimeout(r, 1000);
     })));
     objects.forEach(o => { if (o.video) o.root.material.map.needsUpdate = true; });
-    renderFinalFrame(1280,720);
+    renderFinalFrame(1280,720,snapshot,i/time.fps);
     files['frame_' + String(i).padStart(4, '0') + '.png'] = new Uint8Array(await (await canvasBlob()).arrayBuffer());
     say('Rendering ' + (i + 1) + '/' + count);
     await new Promise(r => setTimeout(r));
@@ -1015,6 +1071,7 @@ async function exportMp4() {
     const bitrate=Math.max(1800000,Math.min(12000000,Math.round(width*height*fps*0.09)));
     if(!AndroidSaver.startVideo(width,height,fps,bitrate)) throw new Error('Android could not start the MP4 encoder.');
     started=true;
+    const snapshot=createRenderSnapshot(width,height);
     const gl=renderer.getContext();
     const pixels=new Uint8Array(width*height*4);
     const samples=renderConfig.motionBlur?[-0.25,0,0.25]:[0];
@@ -1032,7 +1089,7 @@ async function exportMp4() {
           const done=()=>resolve();o.video.addEventListener('seeked',done,{once:true});setTimeout(done,700);
         });
         objects.forEach(o=>{if(o.video)o.root.material.map.needsUpdate=true;});
-        renderFinalFrame(width,height);
+        renderFinalFrame(width,height,snapshot,Math.max(0,Math.min((time.frames-1)/fps,(frame+offset)/fps)));
         gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
         for(let p=0;p<pixels.length;p++)accum[p]+=pixels[p]/samples.length;
       }

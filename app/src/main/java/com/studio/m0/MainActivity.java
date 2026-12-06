@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private static final int PICK = 1, SAVE = 2;
     private WebView web;
     private FrameLayout root;
-    private FilamentRenderer filamentRenderer;
+    private FilamentSceneBridge filamentBridge;
     private ValueCallback<Uri[]> chooser;
     private FileOutputStream saveStream;
     private File saveFile;
@@ -105,11 +105,13 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        filamentRenderer = new FilamentRenderer(this, root);
+        // Filament is optional and is created only if the user explicitly selects it.
+        // This keeps app launch and the default renderer independent of native GPU support.
+        filamentBridge = new FilamentSceneBridge(this, root);
         web.setBackgroundColor(Color.TRANSPARENT);
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        web.addJavascriptInterface(new FilamentSceneBridge(filamentRenderer), "AndroidFilament");
+        web.addJavascriptInterface(filamentBridge, "AndroidFilament");
         setContentView(root);
         web.loadUrl("https://app.local/index.html");
     }
@@ -376,15 +378,15 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         web.onPause();
-        if (filamentRenderer != null) filamentRenderer.pause();
+        if (filamentBridge != null) filamentBridge.pause();
     }
     @Override protected void onResume() {
         super.onResume();
         web.onResume();
-        if (filamentRenderer != null) filamentRenderer.resume();
+        if (filamentBridge != null) filamentBridge.resume();
     }
     @Override protected void onDestroy() {
-        if (filamentRenderer != null) filamentRenderer.dispose();
+        if (filamentBridge != null) filamentBridge.dispose();
         if (web != null) web.destroy();
         super.onDestroy();
     }

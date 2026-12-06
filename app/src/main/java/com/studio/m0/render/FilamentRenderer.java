@@ -1,6 +1,8 @@
 package com.studio.m0.render;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Choreographer;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -15,6 +17,7 @@ import com.google.android.filament.Renderer;
 import com.google.android.filament.Scene;
 import com.google.android.filament.SwapChain;
 import com.google.android.filament.Viewport;
+import com.google.android.filament.Texture;
 import com.google.android.filament.android.UiHelper;
 import com.google.android.filament.gltfio.AssetLoader;
 import com.google.android.filament.gltfio.FilamentAsset;
@@ -24,6 +27,7 @@ import com.google.android.filament.gltfio.UbershaderProvider;
 import com.google.android.filament.EntityManager;
 
 import java.nio.ByteBuffer;
+import java.util.function.Consumer;
 
 /**
  * Isolated native Filament surface. All Filament calls are confined to the UI/render thread.
@@ -45,6 +49,8 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     private FilamentAsset asset;
     private boolean running;
     private boolean disposed;
+    private int surfaceWidth;
+    private int surfaceHeight;
 
     public FilamentRenderer(Activity activity, FrameLayout host) {
         this.activity = activity;
@@ -72,6 +78,8 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
                 }
             }
             @Override public void onResized(int width, int height) {
+                surfaceWidth = width;
+                surfaceHeight = height;
                 if (filamentView != null && width > 0 && height > 0) {
                     filamentView.setViewport(new Viewport(0, 0, width, height));
                     camera.setProjection(45.0, (double) width / height, 0.05, 500.0,
@@ -135,6 +143,39 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         asset.releaseSourceData();
         scene.addEntities(asset.getEntities());
         schedule();
+    }
+
+    /**
+     * Renders the currently loaded Filament scene and asynchronously reads back RGBA pixels.
+     * Must be invoked on the Android UI/render thread. The callback is dispatched on that thread.
+     */
+    public void captureFrame(Consumer<byte[]> callback) {
+        if (disposed || swapChain == null || surfaceWidth <= 0 || surfaceHeight <= 0) {
+            callback.accept(null);
+            return;
+        }
+        final int width = surfaceWidth;
+        final int height = surfaceHeight;
+        final ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
+        if (!renderer.beginFrame(swapChain, System.nanoTime())) {
+            callback.accept(null);
+            return;
+        }
+        try {
+            filamentView.setViewport(new Viewport(0, 0, width, height));
+            renderer.render(filamentView);
+            Texture.PixelBufferDescriptor descriptor = new Texture.PixelBufferDescriptor(
+                    pixels, Texture.Format.RGBA, Texture.Type.UBYTE, 1, 0, 0, 0,
+                    new Handler(Looper.getMainLooper()), () -> {
+                        byte[] result = new byte[pixels.capacity()];
+                        pixels.rewind();
+                        pixels.get(result);
+                        callback.accept(result);
+                    });
+            renderer.readPixels(0, 0, width, height, descriptor);
+        } finally {
+            renderer.endFrame();
+        }
     }
 
     private void schedule() {

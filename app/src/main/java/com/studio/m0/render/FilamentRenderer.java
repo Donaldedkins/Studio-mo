@@ -1,11 +1,10 @@
 package com.studio.m0.render;
 
 import android.app.Activity;
-import android.graphics.PixelFormat;
 import android.view.Choreographer;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;
+import android.view.TextureView
 import android.widget.FrameLayout;
 
 import com.google.android.filament.Camera;
@@ -31,7 +30,7 @@ import java.nio.ByteBuffer;
  */
 public final class FilamentRenderer implements Choreographer.FrameCallback {
     private final Activity activity;
-    private final SurfaceView surfaceView;
+    private final TextureView surfaceView;
     private final UiHelper uiHelper;
     private Engine engine;
     private Renderer renderer;
@@ -49,8 +48,8 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     public FilamentRenderer(Activity activity, FrameLayout host) {
         this.activity = activity;
         Filament.init();
-        surfaceView = new SurfaceView(activity);
-        surfaceView.setZOrderMediaOverlay(true);
+        surfaceView = new TextureView(activity);
+        surfaceView.setOpaque(true);
         surfaceView.setVisibility(SurfaceView.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
@@ -95,7 +94,15 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         uiHelper.attachTo(surfaceView);
     }
 
-    public SurfaceView getSurfaceView() { return surfaceView; }
+    public TextureView getSurfaceView() { return surfaceView; }
+
+    public void setViewportBounds(int left, int top, int width, int height) {
+        if (disposed || width <= 0 || height <= 0) return;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height);
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        surfaceView.setLayoutParams(lp);
+    }
 
     public void setVisible(boolean visible) {
         if (disposed) return;

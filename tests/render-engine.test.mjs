@@ -15,7 +15,7 @@ test('viewport selector exposes only the real Original and Filament backends', (
 });
 
 test('Filament scene transfer is bounded and native GLB loading is explicit', () => {
-  assert.match(bridge, /MAX_SCENE_BYTES = 48 \* 1024 \* 1024/);
+  assert.match(bridge, /MAX_SCENE_BYTES = 16 \* 1024 \* 1024/);
   assert.match(bridge, /renderer\.loadGlb\(bytes\)/);
   assert.match(nativeRenderer, /assetLoader\.createAsset\(data\)/);
   assert.match(nativeRenderer, /scene\.addEntities\(asset\.getEntities\(\)\)/);

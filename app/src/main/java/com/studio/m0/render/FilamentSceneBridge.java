@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Narrow WebView bridge for bounded GLB snapshot transfer into the native Filament backend. */
 public final class FilamentSceneBridge {
-    private static final int MAX_SCENE_BYTES = 48 * 1024 * 1024;
+    private static final int MAX_SCENE_BYTES = 16 * 1024 * 1024;
     private final FilamentRenderer renderer;
     private ByteArrayOutputStream pending;
 

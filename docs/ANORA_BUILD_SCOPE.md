@@ -36,3 +36,5 @@ All other files and directories remain protected, including manifest, resources,
 4. Resolve Gradle dependency and Java compilation issues before claiming a successful build.
 5. Test on-device surface lifecycle, scene synchronisation, switching, RGBA readback orientation, memory and all supported export paths.
 6. Review the exact diff. Do not merge or publish an APK without separate explicit approval.
+
+- Native Filament is now lazy-initialized only after explicit engine selection. Normal app launch and Anora Original remain independent of native Filament/GPU initialization; initialization failures are returned to the UI as a renderer-unavailable state. Activity pause/resume/dispose are forwarded only when the optional renderer exists.

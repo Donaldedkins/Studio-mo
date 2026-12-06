@@ -57,6 +57,8 @@ test('Filament exports preserve renderer selection and refuse unsupported specia
 
 
 test('Android app startup does not eagerly initialize the optional native GPU renderer', () => {
+  assert.match(app, /const renderEngineState = \{ selected: 'original' \}/);
+  assert.doesNotMatch(app, /if \(renderEngineState\.selected === 'filament'\) setRenderEngine\('filament'\)/);
   assert.match(activity, /filamentBridge = new FilamentSceneBridge\(this, root\)/);
   assert.doesNotMatch(activity, /new FilamentRenderer\(/);
   assert.match(activity, /filamentBridge\.pause\(\)/);

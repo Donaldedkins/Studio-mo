@@ -1,7 +1,7 @@
 # Anora incremental build scope policy
 
 ## Current task
-Isolated render-engine integration experiment based on Build 96. The user approved exactly nine paths on branch `anora-render-engine-isolated-2026-12-06`.
+Isolated render-engine integration experiment based on Build 96. The user approved ten paths on branch `anora-render-engine-isolated-2026-12-06`, including the workflow safeguard.
 
 ## Exact allowlist
 - `app/build.gradle`
@@ -13,11 +13,12 @@ Isolated render-engine integration experiment based on Build 96. The user approv
 - `tests/render-engine.test.mjs`
 - `scripts/check-build-scope.mjs`
 - `docs/ANORA_BUILD_SCOPE.md`
+- `.github/workflows/main.yml`
 
 No other path is authorised. The allowlist checker rejects every other changed path.
 
 ## Protected compartments
-All other files and directories remain protected, including manifest, resources, signing, Gradle wrapper, settings.gradle, project/import/export modules, stylesheets, workflows, existing APKs and all other branches. Do not merge or publish over an existing release.
+All other files and directories remain protected, including manifest, resources, signing, Gradle wrapper, settings.gradle, project/import/export modules, stylesheets, existing APKs and all other branches. Do not merge or publish over an existing release.
 
 ## Renderer architecture and constraints
 - Preserve the existing Three.js renderer as Anora Original.
@@ -26,6 +27,7 @@ All other files and directories remain protected, including manifest, resources,
 - Engine selection must not silently change the engine used for final still, sequence or MP4 output. Do not claim export parity until a native render readback/capture path is implemented and tested.
 - The Advanced engine is not considered implemented until it has an independently measured rendering pipeline. Do not label an unimplemented preset as a separate engine.
 - No changes to the protected Android manifest, SDK, resources or release/signing configuration.
+- The isolated render-engine branch may build and test, but its workflow must never publish an APK or move the latest-release pointer.
 
 ## Validation gates
 1. Run render-engine regression tests and existing animation regression tests.

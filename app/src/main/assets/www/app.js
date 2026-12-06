@@ -958,11 +958,14 @@ async function setRenderEngine(engine) {
       filamentViewportBounds();
       AndroidFilament.setVisible(true);
       renderer.domElement.style.opacity = '0';
+      document.body.classList.add('filament-active');
       syncFilamentCamera();
       renderEngineState.selected = 'filament';
     } catch (error) {
       if (window.AndroidFilament) AndroidFilament.setVisible(false);
       renderer.domElement.style.opacity = '1';
+    document.body.classList.remove('filament-active');
+      document.body.classList.remove('filament-active');
       renderEngineState.selected = 'original';
       say('Filament unavailable: ' + error.message);
       return;

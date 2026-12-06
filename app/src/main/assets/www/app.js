@@ -932,7 +932,7 @@ async function syncFilamentScene() {
     binary: true, animations: objects.flatMap(o => o.clips || [])
   });
   const bytes = new Uint8Array(glb);
-  if (bytes.byteLength > 48 * 1024 * 1024) throw new Error('Scene snapshot exceeds the 48 MB mobile transfer limit.');
+  if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('Scene snapshot exceeds the 48 MB mobile transfer limit.');
   if (!AndroidFilament.beginScene()) throw new Error('Could not begin Filament scene transfer.');
   const chunkSize = 192 * 1024;
   for (let i=0;i<bytes.length;i+=chunkSize) {

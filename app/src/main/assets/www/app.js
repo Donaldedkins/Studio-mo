@@ -150,7 +150,8 @@ const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
 const prefs = Object.assign({quality:'balanced', shadows:true, resolution:'0.8', diagnostics:true, remember:true}, (()=>{try{return JSON.parse(localStorage.getItem('anora.v04.preferences')||'{}')}catch{return {}}})());
 const time = { t: 0, fps: 24, frames: 120, playing: false };
 const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, shadowCatcher: false };
-const renderEngineState = { selected: (() => { try { return localStorage.getItem('anora.renderEngine') || 'original'; } catch { return 'original'; } })() };
+// Always start on the known-good renderer. Native Filament requires an explicit in-session selection.
+const renderEngineState = { selected: 'original' };
 
 const state = { tab: 'Solid', selected: null, preview: true, home: true, projectName: 'Untitled Project' };
 const objects = [];
@@ -1640,7 +1641,7 @@ for (const b of $('renderEnginePad').querySelectorAll('[data-engine]')) {
   b.addEventListener('click', () => setRenderEngine(b.dataset.engine));
 }
 installRenderEngineGesture();
-if (renderEngineState.selected === 'filament') setRenderEngine('filament');
+
 for (const name of Object.keys(pages)) {
   const b = document.createElement('button');
   b.textContent = name;

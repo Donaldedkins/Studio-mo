@@ -3,6 +3,8 @@ const allowed = new Set([
   'app/src/main/assets/www/app.js',
   'app/src/main/assets/www/index.html',
   'app/src/main/assets/www/anim.js',
+  'app/src/main/assets/www/mesh.js',
+  'app/src/main/assets/www/editor.js',
   'tests/animation.test.mjs',
   'scripts/check-build-scope.mjs',
   '.github/workflows/main.yml',

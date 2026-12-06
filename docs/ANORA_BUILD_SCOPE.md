@@ -1,41 +1,36 @@
 # Anora incremental build scope policy
 
-## Current approved task
-Build 96: camera and animation workflow, scene/modeling tools, rendering and MP4 export, undo/redo, and interface controls. The user explicitly approved the nine listed source, test, scope, and documentation files.
+## Current task
+Isolated render-engine integration experiment based on Build 96. The user approved exactly nine paths on branch `anora-render-engine-isolated-2026-12-06`.
 
-## Allowed changed paths
-- app/src/main/assets/www/app.js
-- app/src/main/assets/www/index.html
-- app/src/main/java/com/studio/m0/MainActivity.java
-- scripts/check-build-scope.mjs
-- docs/ANORA_BUILD_SCOPE.md
+## Exact allowlist
+- `app/build.gradle`
+- `app/src/main/assets/www/app.js`
+- `app/src/main/assets/www/index.html`
+- `app/src/main/java/com/studio/m0/MainActivity.java`
+- `app/src/main/java/com/studio/m0/render/FilamentRenderer.java`
+- `app/src/main/java/com/studio/m0/render/FilamentSceneBridge.java`
+- `tests/render-engine.test.mjs`
+- `scripts/check-build-scope.mjs`
+- `docs/ANORA_BUILD_SCOPE.md`
+
+No other path is authorised. The allowlist checker rejects every other changed path.
 
 ## Protected compartments
-Do not modify:
-- app/src/main/res/**
-- app/build.gradle, settings.gradle, Gradle wrapper and dependency files
-- Android manifest, signing, SDK, release configuration
-- styles.css
-- project/import/export modules
+All other files and directories remain protected, including manifest, resources, signing, Gradle wrapper, settings.gradle, project/import/export modules, stylesheets, workflows, existing APKs and all other branches. Do not merge or publish over an existing release.
 
-## Required build process
-1. Read this policy and the current task request.
-2. Inspect the relevant module and direct interfaces only.
-3. Make the smallest possible changes inside the approved paths.
-4. Run animation regression tests and JavaScript syntax checks.
-5. Run the changed-file allowlist check against exact base and head commits.
-6. Build with the existing Gradle configuration only after both checks pass.
-7. Review the diff and reject unrelated changes.
-8. Publish an APK only after a successful build; report tests and compilation separately.
+## Renderer architecture and constraints
+- Preserve the existing Three.js renderer as Anora Original.
+- Filament must be the genuine Google Filament Android runtime, not a Three.js preset or UI label.
+- The Anora scene remains authoritative. Filament receives GLB snapshots through the isolated scene bridge.
+- Engine selection must not silently change the engine used for final still, sequence or MP4 output. Do not claim export parity until a native render readback/capture path is implemented and tested.
+- The Advanced engine is not considered implemented until it has an independently measured rendering pipeline. Do not label an unimplemented preset as a separate engine.
+- No changes to the protected Android manifest, SDK, resources or release/signing configuration.
 
-## Implementation boundaries
-- Use Android MediaCodec AVC and MediaMuxer; no external dependencies.
-- Encode frames rendered by the existing Three.js scene from the single active render camera.
-- Keep video export bounded by device memory and provide progress/cancel feedback.
-- FPS, output dimensions/aspect ratio, motion blur and catcher options must be exposed in the Render panel.
-- Do not modify Gradle, manifest, resources, signing, SDK, styles.css, or unrelated modules.
-- Light catcher output must not be presented as implemented unless the render pipeline actually produces it. If unsupported, label it clearly rather than showing a nonfunctional option.
-
-## Explicit exclusions
-- No new Gradle dependencies or SDK changes.
-- No changes to the original camera/UI branches or previously published APKs.
+## Validation gates
+1. Run render-engine regression tests and existing animation regression tests.
+2. Run JavaScript syntax checks.
+3. Run the exact changed-file allowlist check against base and head commits.
+4. Resolve Gradle dependency and Java compilation issues before claiming a successful build.
+5. Test on-device surface lifecycle, scene synchronisation, switching, memory and export routing.
+6. Review the exact diff. Do not merge or publish an APK without separate explicit approval.

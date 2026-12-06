@@ -49,6 +49,13 @@ jobs:
             -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Anora 3D,O=Anora,C=UG"
       - run: gradle :app:assembleDebug --stacktrace -Pandroid.useAndroidX=true
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anora-3D-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish Anora 3D APK
         if: github.ref != 'refs/heads/anora-render-engine-isolated-2026-12-06'
         env:

@@ -965,7 +965,7 @@ async function setRenderEngine(engine) {
     } catch (error) {
       if (window.AndroidFilament) AndroidFilament.setVisible(false);
       renderer.domElement.style.opacity = '1';
-    document.documentElement.classList.remove('filament-active');
+      document.documentElement.classList.remove('filament-active');
       document.body.classList.remove('filament-active');
       renderEngineState.selected = 'original';
       $('renderEngineLabel').textContent = 'Anora Original';

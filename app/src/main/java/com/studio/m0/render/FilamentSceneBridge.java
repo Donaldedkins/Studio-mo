@@ -52,6 +52,16 @@ public final class FilamentSceneBridge {
     }
 
     @JavascriptInterface
+    public void setVisible(boolean visible) {
+        renderer.getSurfaceView().post(() -> renderer.setVisible(visible));
+    }
+
+    @JavascriptInterface
+    public void setViewportRect(int left, int top, int width, int height) {
+        renderer.getSurfaceView().post(() -> renderer.setViewportBounds(left, top, width, height));
+    }
+
+    @JavascriptInterface
     public synchronized void cancelScene() {
         pending = null;
     }

@@ -1,6 +1,9 @@
 package com.studio.m0.render;
 
+import android.app.Activity;
+import android.os.Looper;
 import android.util.Base64;
+import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 
 import java.io.ByteArrayOutputStream;
@@ -11,11 +14,54 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Narrow WebView bridge for bounded GLB snapshot transfer into the native Filament backend. */
 public final class FilamentSceneBridge {
     private static final int MAX_SCENE_BYTES = 16 * 1024 * 1024;
-    private final FilamentRenderer renderer;
+    private final Activity activity;
+    private final FrameLayout host;
+    private volatile FilamentRenderer renderer;
     private ByteArrayOutputStream pending;
 
-    public FilamentSceneBridge(FilamentRenderer renderer) {
-        this.renderer = renderer;
+    public FilamentSceneBridge(Activity activity, FrameLayout host) {
+        this.activity = activity;
+        this.host = host;
+    }
+
+    /**
+     * Construct the native GPU backend only after the user selects Filament.
+     * WebView bridge methods run off the UI thread, so construction is marshalled safely.
+     */
+    private FilamentRenderer ensureRenderer() {
+        FilamentRenderer current = renderer;
+        if (current != null) return current;
+        final java.util.concurrent.atomic.AtomicReference<FilamentRenderer> created =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.atomic.AtomicReference<RuntimeException> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            renderer = new FilamentRenderer(activity, host);
+            return renderer;
+        }
+        CountDownLatch ready = new CountDownLatch(1);
+        activity.runOnUiThread(() -> {
+            try {
+                if (renderer == null) renderer = new FilamentRenderer(activity, host);
+                created.set(renderer);
+            } catch (RuntimeException | LinkageError error) {
+                failure.set(new IllegalStateException("Filament GPU initialization failed: " +
+                        (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()), error));
+            } finally {
+                ready.countDown();
+            }
+        });
+        try {
+            if (!ready.await(20, TimeUnit.SECONDS))
+                throw new IllegalStateException("Timed out initializing Filament");
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Filament initialization was interrupted", error);
+        }
+        if (failure.get() != null) throw failure.get();
+        current = created.get();
+        if (current == null) throw new IllegalStateException("Filament could not be initialized");
+        return current;
     }
 
     @JavascriptInterface
@@ -48,9 +94,11 @@ public final class FilamentSceneBridge {
         pending = null;
         CountDownLatch complete = new CountDownLatch(1);
         AtomicReference<RuntimeException> failure = new AtomicReference<>();
-        renderer.getSurfaceView().post(() -> {
+        final FilamentRenderer target;
+        try { target = ensureRenderer(); } catch (RuntimeException error) { return false; }
+        target.getSurfaceView().post(() -> {
             try {
-                renderer.loadGlb(bytes);
+                target.loadGlb(bytes);
             } catch (RuntimeException error) {
                 failure.set(error);
             } finally {
@@ -69,17 +117,21 @@ public final class FilamentSceneBridge {
     public void setCamera(double ex, double ey, double ez, double tx, double ty, double tz,
                           double ux, double uy, double uz, double fov, double aspect,
                           double near, double far) {
-        renderer.getSurfaceView().post(() -> renderer.setCamera(ex,ey,ez,tx,ty,tz,ux,uy,uz,fov,aspect,near,far));
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setCamera(ex,ey,ez,tx,ty,tz,ux,uy,uz,fov,aspect,near,far));
     }
 
     @JavascriptInterface
     public void setVisible(boolean visible) {
-        renderer.getSurfaceView().post(() -> renderer.setVisible(visible));
+        FilamentRenderer target = renderer;
+        if (visible) target = ensureRenderer();
+        if (target != null) { FilamentRenderer active = target; active.getSurfaceView().post(() -> active.setVisible(visible)); }
     }
 
     @JavascriptInterface
     public void setViewportRect(int left, int top, int width, int height) {
-        renderer.getSurfaceView().post(() -> renderer.setViewportBounds(left, top, width, height));
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setViewportBounds(left, top, width, height));
     }
 
     /** Capture one native Filament frame and return tightly packed RGBA bytes as base64. */
@@ -87,7 +139,9 @@ public final class FilamentSceneBridge {
     public String captureFrameBase64() {
         CountDownLatch complete = new CountDownLatch(1);
         AtomicReference<byte[]> pixels = new AtomicReference<>();
-        renderer.getSurfaceView().post(() -> renderer.captureFrame(result -> {
+        final FilamentRenderer target;
+        try { target = ensureRenderer(); } catch (RuntimeException error) { return ""; }
+        target.getSurfaceView().post(() -> target.captureFrame(result -> {
             pixels.set(result);
             complete.countDown();
         }));
@@ -105,4 +159,8 @@ public final class FilamentSceneBridge {
     public synchronized void cancelScene() {
         pending = null;
     }
+
+    public void pause() { FilamentRenderer target = renderer; if (target != null) target.pause(); }
+    public void resume() { FilamentRenderer target = renderer; if (target != null) target.resume(); }
+    public void dispose() { FilamentRenderer target = renderer; renderer = null; if (target != null) target.dispose(); }
 }

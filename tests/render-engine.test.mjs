@@ -6,6 +6,7 @@ const app = readFileSync(new URL('../app/src/main/assets/www/app.js', import.met
 const nativeRenderer = readFileSync(new URL('../app/src/main/java/com/studio/m0/render/FilamentRenderer.java', import.meta.url), 'utf8');
 const bridge = readFileSync(new URL('../app/src/main/java/com/studio/m0/render/FilamentSceneBridge.java', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../app/src/main/assets/www/index.html', import.meta.url), 'utf8');
+const activity = readFileSync(new URL('../app/src/main/java/com/studio/m0/MainActivity.java', import.meta.url), 'utf8');
 
 test('viewport selector exposes only the real Original and Filament backends', () => {
   assert.match(html, /data-engine="original"/);
@@ -52,4 +53,15 @@ test('Filament exports preserve renderer selection and refuse unsupported specia
   assert.match(app, /exportFilamentMp4/);
   assert.match(app, /Shadow-catcher export is not yet supported by Filament/);
   assert.match(app, /Filament motion-blur MP4 is not yet supported/);
+});
+
+
+test('Android app startup does not eagerly initialize the optional native GPU renderer', () => {
+  assert.match(activity, /filamentBridge = new FilamentSceneBridge\(this, root\)/);
+  assert.doesNotMatch(activity, /new FilamentRenderer\(/);
+  assert.match(activity, /filamentBridge\.pause\(\)/);
+  assert.match(activity, /filamentBridge\.resume\(\)/);
+  assert.match(bridge, /private FilamentRenderer ensureRenderer\(\)/);
+  assert.match(bridge, /activity\.runOnUiThread/);
+  assert.match(bridge, /Filament GPU initialization failed/);
 });

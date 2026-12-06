@@ -1,0 +1,164 @@
+package com.studio.m0.render;
+
+import android.app.Activity;
+import android.graphics.PixelFormat;
+import android.view.Choreographer;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.widget.FrameLayout;
+
+import com.google.android.filament.Camera;
+import com.google.android.filament.Engine;
+import com.google.android.filament.Filament;
+import com.google.android.filament.Renderer;
+import com.google.android.filament.Scene;
+import com.google.android.filament.SwapChain;
+import com.google.android.filament.Viewport;
+import com.google.android.filament.android.UiHelper;
+import com.google.android.filament.gltfio.AssetLoader;
+import com.google.android.filament.gltfio.FilamentAsset;
+import com.google.android.filament.gltfio.MaterialProvider;
+import com.google.android.filament.gltfio.ResourceLoader;
+import com.google.android.filament.gltfio.UbershaderProvider;
+import com.google.android.filament.EntityManager;
+
+import java.nio.ByteBuffer;
+
+/**
+ * Isolated native Filament surface. All Filament calls are confined to the UI/render thread.
+ * The WebView remains the authoring source; this renderer displays GLB snapshots only.
+ */
+public final class FilamentRenderer implements Choreographer.FrameCallback {
+    private final Activity activity;
+    private final SurfaceView surfaceView;
+    private final UiHelper uiHelper;
+    private Engine engine;
+    private Renderer renderer;
+    private com.google.android.filament.View filamentView;
+    private Scene scene;
+    private Camera camera;
+    private SwapChain swapChain;
+    private MaterialProvider materialProvider;
+    private AssetLoader assetLoader;
+    private ResourceLoader resourceLoader;
+    private FilamentAsset asset;
+    private boolean running;
+    private boolean disposed;
+
+    public FilamentRenderer(Activity activity, FrameLayout host) {
+        this.activity = activity;
+        Filament.init();
+        surfaceView = new SurfaceView(activity);
+        surfaceView.setZOrderMediaOverlay(true);
+        surfaceView.setVisibility(SurfaceView.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        host.addView(surfaceView, lp);
+        uiHelper = new UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK);
+        uiHelper.setOpaque(true);
+        uiHelper.setRenderCallback(new UiHelper.RendererCallback() {
+            @Override public void onNativeWindowChanged(Surface surface) {
+                if (swapChain != null) engine.destroySwapChain(swapChain);
+                swapChain = engine.createSwapChain(surface, uiHelper.getSwapChainFlags());
+                schedule();
+            }
+            @Override public void onDetachedFromSurface() {
+                stopFrames();
+                if (swapChain != null) {
+                    engine.destroySwapChain(swapChain);
+                    engine.flushAndWait();
+                    swapChain = null;
+                }
+            }
+            @Override public void onResized(int width, int height) {
+                if (filamentView != null && width > 0 && height > 0) {
+                    filamentView.setViewport(new Viewport(0, 0, width, height));
+                    camera.setProjection(45.0, (double) width / height, 0.05, 500.0,
+                            Camera.Fov.VERTICAL);
+                }
+            }
+        });
+        engine = Engine.create();
+        renderer = engine.createRenderer();
+        scene = engine.createScene();
+        filamentView = engine.createView();
+        int cameraEntity = EntityManager.get().create();
+        camera = engine.createCamera(cameraEntity);
+        camera.lookAt(4.0, 3.0, 6.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
+        camera.setProjection(45.0, 1.0, 0.05, 500.0, Camera.Fov.VERTICAL);
+        filamentView.setCamera(camera);
+        filamentView.setScene(scene);
+        materialProvider = new UbershaderProvider(engine);
+        assetLoader = new AssetLoader(engine, materialProvider, EntityManager.get());
+        resourceLoader = new ResourceLoader(engine);
+        uiHelper.attachTo(surfaceView);
+    }
+
+    public SurfaceView getSurfaceView() { return surfaceView; }
+
+    public void setVisible(boolean visible) {
+        if (disposed) return;
+        surfaceView.setVisibility(visible ? SurfaceView.VISIBLE : SurfaceView.GONE);
+        if (visible) schedule(); else stopFrames();
+    }
+
+    public void loadGlb(byte[] bytes) {
+        if (disposed || bytes == null || bytes.length < 20) return;
+        if (asset != null) {
+            scene.removeEntities(asset.getEntities());
+            assetLoader.destroyAsset(asset);
+            asset = null;
+        }
+        ByteBuffer data = ByteBuffer.allocateDirect(bytes.length);
+        data.put(bytes).flip();
+        asset = assetLoader.createAsset(data);
+        if (asset == null) throw new IllegalArgumentException("Filament could not parse the GLB snapshot");
+        resourceLoader.loadResources(asset);
+        asset.releaseSourceData();
+        scene.addEntities(asset.getEntities());
+        schedule();
+    }
+
+    private void schedule() {
+        if (!running && !disposed && surfaceView.getVisibility() == SurfaceView.VISIBLE) {
+            running = true;
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    }
+
+    private void stopFrames() {
+        if (running) Choreographer.getInstance().removeFrameCallback(this);
+        running = false;
+    }
+
+    @Override public void doFrame(long frameTimeNanos) {
+        running = false;
+        if (disposed || surfaceView.getVisibility() != SurfaceView.VISIBLE ||
+                swapChain == null || !uiHelper.isReadyToRender()) return;
+        if (renderer.beginFrame(swapChain, frameTimeNanos)) {
+            renderer.render(filamentView);
+            renderer.endFrame();
+        }
+        schedule();
+    }
+
+    public void dispose() {
+        if (disposed) return;
+        disposed = true;
+        stopFrames();
+        uiHelper.detach();
+        if (asset != null) assetLoader.destroyAsset(asset);
+        if (resourceLoader != null) resourceLoader.destroy();
+        if (assetLoader != null) assetLoader.destroy();
+        if (materialProvider != null) materialProvider.destroyMaterials();
+        if (engine != null) {
+            engine.destroyView(filamentView);
+            engine.destroyRenderer(renderer);
+            engine.destroyScene(scene);
+            engine.destroyCameraComponent(camera.getEntity());
+            EntityManager.get().destroy(camera.getEntity());
+            engine.destroy();
+        }
+    }
+}

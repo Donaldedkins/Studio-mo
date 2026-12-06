@@ -105,6 +105,15 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         surfaceView.setLayoutParams(lp);
     }
 
+    public void setCamera(double ex, double ey, double ez, double tx, double ty, double tz,
+                          double ux, double uy, double uz, double fov, double aspect,
+                          double near, double far) {
+        if (disposed || camera == null) return;
+        camera.lookAt(ex, ey, ez, tx, ty, tz, ux, uy, uz);
+        camera.setProjection(fov, Math.max(0.1, aspect), Math.max(0.001, near),
+                Math.max(near + 0.01, far), Camera.Fov.VERTICAL);
+    }
+
     public void setVisible(boolean visible) {
         if (disposed) return;
         surfaceView.setVisibility(visible ? View.VISIBLE : SurfaceView.GONE);
@@ -159,7 +168,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (asset != null) assetLoader.destroyAsset(asset);
         if (resourceLoader != null) resourceLoader.destroy();
         if (assetLoader != null) assetLoader.destroy();
-        if (materialProvider != null) materialProvider.destroyMaterials();
+        if (materialProvider != null) { materialProvider.destroyMaterials(); materialProvider.destroy(); }
         if (engine != null) {
             engine.destroyView(filamentView);
             engine.destroyRenderer(renderer);

@@ -160,6 +160,10 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         schedule();
     }
 
+    public void pause() { stopFrames(); }
+
+    public void resume() { schedule(); }
+
     public void dispose() {
         if (disposed) return;
         disposed = true;

@@ -1,6 +1,7 @@
 package com.studio.m0;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
@@ -104,9 +105,10 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        filamentRenderer = new FilamentRenderer(this, root);
+        web.setBackgroundColor(Color.TRANSPARENT);
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        filamentRenderer = new FilamentRenderer(this, root);
         web.addJavascriptInterface(new FilamentSceneBridge(filamentRenderer), "AndroidFilament");
         setContentView(root);
         web.loadUrl("https://app.local/index.html");

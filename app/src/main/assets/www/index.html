@@ -183,6 +183,13 @@ body.graph-open #opbar{bottom:calc(var(--timeline-height,44px) + 108px)!importan
 
 
 #panel h4{cursor:pointer!important;user-select:none!important}#panel h4:before{display:inline-block;transition:transform .12s ease}#panel h4.collapsed:before{transform:rotate(-90deg)}#panel h4:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+
+#renderEnginePad{position:fixed;z-index:45;left:50%;top:50%;transform:translate(-50%,-50%);width:min(270px,88vw);padding:12px;background:#202833;border:1px solid var(--accent);border-radius:12px;box-shadow:0 12px 38px #000b}
+#renderEnginePad[hidden]{display:none!important}
+#renderEnginePad h3{margin:0 0 5px;color:var(--accent);font-size:13px}
+#renderEnginePad p{margin:0 0 9px;color:#aab6c4;font-size:10px;line-height:1.45}
+#renderEnginePad button{display:block;width:100%;margin:5px 0;text-align:left;padding:9px}
+#renderEnginePad button:disabled{opacity:.45;cursor:not-allowed}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body class="atHome">
@@ -215,7 +222,7 @@ body.graph-open #opbar{bottom:calc(var(--timeline-height,44px) + 108px)!importan
 </section><canvas id="graph"></canvas>
 <div id="time"><div id="timeResize"></div><div id="timeGrip"><button id="timeToggle" aria-label="Expand animation timeline" title="Expand / collapse timeline">⌃</button></div><button id="play">Play</button><div id="keystrip"></div><input id="scrub" type="range" min="0" max="120" value="0" aria-label="Current animation frame"><span id="frame">0</span><button id="key" title="Insert keyframe">◇+</button><button id="deleteKey" title="Delete keyframe">×</button><button id="undo" aria-label="Undo" title="Undo">↶</button><button id="redo" aria-label="Redo" title="Redo">↷</button><div id="keyActions" hidden><button id="keyActionEdit">Edit curve</button><button id="keyActionDelete">Delete key</button><button id="keyActionClose" aria-label="Close">×</button></div></div>
 <div id="stats"></div><div id="tsr"><button data-mode="translate">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="quickkey">◇+</button></div>
-<div id="numericPad" aria-label="Numeric keypad"><input id="numericPadValue" type="text" readonly><div class="padkeys" id="numericPadKeys"></div><div class="pad-actions"><button id="numericPadCancel">Cancel</button><button id="numericPadApply" class="on">Apply</button></div></div><div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>
+<div id="renderEnginePad" hidden aria-label="Viewport render engine selector"><h3>Viewport renderer</h3><p>Long-press empty 3D space to change the live viewport renderer.</p><button data-engine="original">Anora Original · Three.js</button><button data-engine="filament">Google Filament · Native</button><button data-engine="advanced" disabled>Anora Advanced · In development</button><button id="renderEngineClose">Close</button><p>Selected: <strong id="renderEngineLabel">Anora Original</strong></p></div><div id="numericPad" aria-label="Numeric keypad"><input id="numericPadValue" type="text" readonly><div class="padkeys" id="numericPadKeys"></div><div class="pad-actions"><button id="numericPadCancel">Cancel</button><button id="numericPadApply" class="on">Apply</button></div></div><div id="opbar"></div><div id="msg"></div><div id="dialog"><div></div></div><input id="file" type="file" hidden>
 <script>window.onerror=(m)=>{const e=document.getElementById('msg');e.style.display='block';e.textContent='Error: '+m};</script>
 <script type="module" src="./app.js"></script>
 </body></html>

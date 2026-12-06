@@ -4,6 +4,9 @@ import android.util.Base64;
 import android.webkit.JavascriptInterface;
 
 import java.io.ByteArrayOutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Narrow WebView bridge for bounded GLB snapshot transfer into the native Filament backend. */
 public final class FilamentSceneBridge {
@@ -43,10 +46,21 @@ public final class FilamentSceneBridge {
         if (pending == null) return false;
         byte[] bytes = pending.toByteArray();
         pending = null;
+        CountDownLatch complete = new CountDownLatch(1);
+        AtomicReference<RuntimeException> failure = new AtomicReference<>();
+        renderer.getSurfaceView().post(() -> {
+            try {
+                renderer.loadGlb(bytes);
+            } catch (RuntimeException error) {
+                failure.set(error);
+            } finally {
+                complete.countDown();
+            }
+        });
         try {
-            renderer.loadGlb(bytes);
-            return true;
-        } catch (RuntimeException error) {
+            return complete.await(15, TimeUnit.SECONDS) && failure.get() == null;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
             return false;
         }
     }

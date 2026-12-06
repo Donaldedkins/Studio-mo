@@ -18,6 +18,7 @@ public final class FilamentSceneBridge {
     private final FrameLayout host;
     private volatile FilamentRenderer renderer;
     private ByteArrayOutputStream pending;
+    private volatile String lastError = "";
 
     public FilamentSceneBridge(Activity activity, FrameLayout host) {
         this.activity = activity;
@@ -66,13 +67,14 @@ public final class FilamentSceneBridge {
 
     @JavascriptInterface
     public synchronized boolean beginScene() {
+        lastError = "";
         pending = new ByteArrayOutputStream();
         return true;
     }
 
     @JavascriptInterface
     public synchronized boolean sceneChunk(String base64) {
-        if (pending == null || base64 == null) return false;
+        if (pending == null || base64 == null) { lastError = "Scene transfer was not started"; return false; }
         try {
             byte[] chunk = Base64.decode(base64, Base64.DEFAULT);
             if ((long) pending.size() + chunk.length > MAX_SCENE_BYTES) {
@@ -83,6 +85,7 @@ public final class FilamentSceneBridge {
             return true;
         } catch (IllegalArgumentException error) {
             pending = null;
+            lastError = "Scene snapshot exceeded the 16 MB transfer limit";
             return false;
         }
     }
@@ -95,7 +98,7 @@ public final class FilamentSceneBridge {
         CountDownLatch complete = new CountDownLatch(1);
         AtomicReference<RuntimeException> failure = new AtomicReference<>();
         final FilamentRenderer target;
-        try { target = ensureRenderer(); } catch (RuntimeException error) { return false; }
+        try { target = ensureRenderer(); } catch (RuntimeException error) { lastError = error.getMessage(); return false; }
         target.getSurfaceView().post(() -> {
             try {
                 target.loadGlb(bytes);
@@ -106,12 +109,18 @@ public final class FilamentSceneBridge {
             }
         });
         try {
-            return complete.await(15, TimeUnit.SECONDS) && failure.get() == null;
+            if (!complete.await(15, TimeUnit.SECONDS)) { lastError = "Timed out loading the GLB snapshot on the Filament render thread"; return false; }
+            if (failure.get() != null) { lastError = failure.get().getMessage(); return false; }
+            return true;
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
+            lastError = "Interrupted while waiting for Filament to load the scene";
             return false;
         }
     }
+
+    @JavascriptInterface
+    public String getLastError() { return lastError; }
 
     @JavascriptInterface
     public void setCamera(double ex, double ey, double ez, double tx, double ty, double tz,

@@ -903,7 +903,7 @@ function applySettings() {
   sun.shadow.radius = light.soft;
 }
 function renderFrame() {
-  if (renderEngineState.selected === 'filament') { syncFilamentCamera(); return; }
+  if (renderEngineState.selected === 'filament') { syncCameraObject(); syncFilamentCamera(); return; }
   syncCameraObject();
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
@@ -1504,7 +1504,10 @@ const pages = {
     title('Viewport render engine');
     note('Active engine: ' + (renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original'));
     button('Choose viewport render engine',showRenderEnginePad);
-    if (renderEngineState.selected === 'filament') button('Refresh Filament scene',syncFilamentScene);
+    if (renderEngineState.selected === 'filament') {
+      note('Filament currently displays a GLB scene snapshot. Refresh after scene edits; animation playback and final-render capture are not yet connected.');
+      button('Refresh Filament scene',syncFilamentScene);
+    }
     title('Active render camera');const list=cameraObjects();
     if(!list.length){note('Rendering is disabled until a camera is added.');button('＋ Add camera',()=>createCamera('Camera'));return;}
     const active=renderCameraObject();panel.append(choose(list.map(c=>[c.id,c.name]),active.id,v=>setRenderCamera(v)));

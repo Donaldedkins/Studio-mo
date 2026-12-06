@@ -52,6 +52,13 @@ public final class FilamentSceneBridge {
     }
 
     @JavascriptInterface
+    public void setCamera(double ex, double ey, double ez, double tx, double ty, double tz,
+                          double ux, double uy, double uz, double fov, double aspect,
+                          double near, double far) {
+        renderer.getSurfaceView().post(() -> renderer.setCamera(ex,ey,ez,tx,ty,tz,ux,uy,uz,fov,aspect,near,far));
+    }
+
+    @JavascriptInterface
     public void setVisible(boolean visible) {
         renderer.getSurfaceView().post(() -> renderer.setVisible(visible));
     }

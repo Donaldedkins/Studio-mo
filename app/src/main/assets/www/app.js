@@ -929,6 +929,8 @@ function syncFilamentCamera() {
 }
 async function syncFilamentScene() {
   if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
+  // Apply current Anora light controls before snapshotting the scene for Filament.
+  applySettings();
   const roots = [ground, sun, ...objects.filter(o => o.root && o.root.visible).map(o => o.root)];
   // GLTFExporter accepts a Scene/Object3D, not an array. Clone into an isolated
   // snapshot so exporting never reparents or temporarily removes live editor objects.

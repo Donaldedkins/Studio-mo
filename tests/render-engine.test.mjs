@@ -84,3 +84,24 @@ test('Filament snapshot failures expose native loader diagnostics to the viewpor
   assert.match(app, /AndroidFilament\.getLastError\(\)/);
   assert.match(bridge, /Timed out loading the GLB snapshot/);
 });
+
+
+test('Filament JNI libraries initialize in dependency order before engine construction', () => {
+  assert.ok(nativeRenderer.indexOf('Filament.init();') >= 0);
+  assert.ok(nativeRenderer.indexOf('Gltfio.init();') > nativeRenderer.indexOf('Filament.init();'));
+  assert.ok(nativeRenderer.indexOf('Gltfio.init();') < nativeRenderer.indexOf('engine = Engine.create();'));
+});
+
+test('Filament camera inputs and frame capture are guarded against invalid surface state', () => {
+  assert.match(nativeRenderer, /double safeNear = Math\.max\(0\.001, near\)/);
+  assert.match(nativeRenderer, /double safeFar = Math\.max\(safeNear \+ 0\.01, far\)/);
+  assert.match(nativeRenderer, /Math\.min\(179\.0, fov\)/);
+  assert.match(nativeRenderer, /!uiHelper\.isReadyToRender\(\)/);
+});
+
+test('Filament artifacts remain on the same pinned release', () => {
+  const gradle = readFileSync(new URL('../app/build.gradle', import.meta.url), 'utf8');
+  const versions = [...gradle.matchAll(/com\.google\.android\.filament:[^:]+:([^'"]+)/g)].map(m => m[1]);
+  assert.ok(versions.length >= 2);
+  assert.equal(new Set(versions).size, 1);
+});

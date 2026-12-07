@@ -55,8 +55,9 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
 
     public FilamentRenderer(Activity activity, FrameLayout host) {
         this.activity = activity;
-        // The glTF JNI library owns UbershaderProvider's native methods.
-        // Initialize it before constructing any gltfio classes.
+        // Load the core Filament JNI library before the glTF JNI library.
+        // UbershaderProvider native methods are implemented by gltfio-android.
+        Filament.init();
         Gltfio.init();
         surfaceView = new TextureView(activity);
         surfaceView.setOpaque(true);
@@ -120,9 +121,12 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
                           double ux, double uy, double uz, double fov, double aspect,
                           double near, double far) {
         if (disposed || camera == null) return;
+        double safeNear = Math.max(0.001, near);
+        double safeFar = Math.max(safeNear + 0.01, far);
+        double safeAspect = Math.max(0.1, aspect);
+        double safeFov = Math.max(1.0, Math.min(179.0, fov));
         camera.lookAt(ex, ey, ez, tx, ty, tz, ux, uy, uz);
-        camera.setProjection(fov, Math.max(0.1, aspect), Math.max(0.001, near),
-                Math.max(near + 0.01, far), Camera.Fov.VERTICAL);
+        camera.setProjection(safeFov, safeAspect, safeNear, safeFar, Camera.Fov.VERTICAL);
     }
 
     public void setVisible(boolean visible) {
@@ -153,7 +157,8 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
      * Must be invoked on the Android UI/render thread. The callback is dispatched on that thread.
      */
     public void captureFrame(Consumer<byte[]> callback) {
-        if (disposed || swapChain == null || surfaceWidth <= 0 || surfaceHeight <= 0) {
+        if (disposed || !uiHelper.isReadyToRender() || swapChain == null ||
+                surfaceWidth <= 0 || surfaceHeight <= 0) {
             callback.accept(null);
             return;
         }

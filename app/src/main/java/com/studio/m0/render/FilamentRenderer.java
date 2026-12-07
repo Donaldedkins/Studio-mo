@@ -24,6 +24,7 @@ import com.google.android.filament.gltfio.FilamentAsset;
 import com.google.android.filament.gltfio.MaterialProvider;
 import com.google.android.filament.gltfio.ResourceLoader;
 import com.google.android.filament.gltfio.UbershaderProvider;
+import com.google.android.filament.gltfio.Gltfio;
 import com.google.android.filament.EntityManager;
 
 import java.nio.ByteBuffer;
@@ -54,7 +55,9 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
 
     public FilamentRenderer(Activity activity, FrameLayout host) {
         this.activity = activity;
-        Filament.init();
+        // The glTF JNI library owns UbershaderProvider's native methods.
+        // Initialize it before constructing any gltfio classes.
+        Gltfio.init();
         surfaceView = new TextureView(activity);
         surfaceView.setOpaque(true);
         surfaceView.setVisibility(View.GONE);

@@ -3,7 +3,12 @@
 ## Current task
 Isolated render-engine integration experiment based on Build 96. The user approved ten paths on branch `anora-render-engine-isolated-2026-12-06`, including the workflow safeguard.
 
+## Added for the animation / graph / render fix task
+The owner asked for fixes to animation, keyframes, the graph editor, Filament and MP4 export. `app/src/main/assets/www/anim.js` and `tests/animation.test.mjs` were added to the allowlist for that task. `mesh.js`, `editor.js`, the manifest and resources remain protected.
+
 ## Exact allowlist
+- `app/src/main/assets/www/anim.js`
+- `tests/animation.test.mjs`
 - `app/build.gradle`
 - `app/src/main/assets/www/app.js`
 - `app/src/main/assets/www/index.html`

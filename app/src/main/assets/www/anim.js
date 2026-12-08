@@ -44,3 +44,29 @@ export function evaluate(list, t) {
   }
   return a.v + (b.v - a.v) * x;
 }
+
+// Video length follows the timeline's duration, whatever frame rate is chosen for output.
+export function exportFrameCount(frames, timelineFps, outputFps, limit = 1800) {
+  return Math.min(limit, Math.max(1, Math.round(frames / timelineFps * outputFps)));
+}
+
+// An XYZ Euler rotation has many equal forms. Pick the one nearest the previous key
+// so interpolation does not flip or take the long way round.
+export function closestEuler(previous, current) {
+  const TAU = Math.PI * 2;
+  const near = angles => angles.map((a, i) => a + TAU * Math.round((previous[i] - a) / TAU));
+  const cost = angles => angles.reduce((sum, a, i) => sum + Math.abs(a - previous[i]), 0);
+  const [x, y, z] = current;
+  const first = near(current), second = near([x + Math.PI, Math.PI - y, z + Math.PI]);
+  return cost(second) < cost(first) - 1e-9 ? second : first;
+}
+
+// Project files: keep only plain key data, and move object tracks to their new ids on load.
+export function snapshotTracks() { return JSON.parse(JSON.stringify(tracks)); }
+export function restoreTracks(saved, idMap = new Map()) {
+  for (const owner of Object.keys(tracks)) delete tracks[owner];
+  for (const [owner, set] of Object.entries(saved || {})) {
+    const next = owner === 'camera' || owner === 'light' ? owner : idMap.get(owner);
+    if (next !== undefined) tracks[next] = JSON.parse(JSON.stringify(set));
+  }
+}

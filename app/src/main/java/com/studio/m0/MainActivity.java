@@ -2,6 +2,7 @@ package com.studio.m0;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.media.Image;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
@@ -47,7 +48,7 @@ public class MainActivity extends Activity {
     private File saveFile;
     private MediaCodec videoEncoder;
     private MediaMuxer videoMuxer;
-    private int videoTrack = -1, videoWidth, videoHeight, videoFps, videoColorFormat;
+    private int videoTrack = -1, videoWidth, videoHeight, videoFps;
     private long videoFrameIndex;
     private boolean videoMuxerStarted;
 
@@ -205,16 +206,9 @@ public class MainActivity extends Activity {
             videoFps = Math.max(1, Math.min(60, fps));
             MediaFormat format = MediaFormat.createVideoFormat("video/avc", videoWidth, videoHeight);
             MediaCodec codec = MediaCodec.createEncoderByType("video/avc");
-            MediaCodecInfo.CodecCapabilities caps = codec.getCodecInfo().getCapabilitiesForType("video/avc");
-            int chosen = -1;
-            for (int candidate : new int[]{MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar,
-                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar}) {
-                for (int supported : caps.colorFormats) if (supported == candidate) chosen = candidate;
-                if (chosen != -1) break;
-            }
-            if (chosen == -1) throw new IOException("This device has no supported YUV420 AVC input format");
-            videoColorFormat = chosen;
-            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, chosen);
+            // Flexible YUV lets each phone's encoder describe its own plane layout and padding.
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
             format.setInteger(MediaFormat.KEY_BIT_RATE, Math.max(1000000, bitrate));
             format.setInteger(MediaFormat.KEY_FRAME_RATE, videoFps);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
@@ -242,15 +236,13 @@ public class MainActivity extends Activity {
         try {
             if (videoEncoder == null) throw new IOException("Video encoder is not running");
             byte[] rgba = Base64.decode(base64Rgba, Base64.DEFAULT);
-            byte[] yuv = rgbaToYuv420(rgba, videoWidth, videoHeight, videoColorFormat);
-            int inputIndex = videoEncoder.dequeueInputBuffer(10000);
-            if (inputIndex < 0) throw new IOException("Video encoder input timed out");
-            ByteBuffer input = videoEncoder.getInputBuffer(inputIndex);
-            if (input == null || input.capacity() < yuv.length) throw new IOException("Video frame is too large for encoder");
-            input.clear();
-            input.put(yuv);
+            if (rgba.length != videoWidth * videoHeight * 4) throw new IOException("Invalid RGBA frame size");
+            int inputIndex = awaitInputBuffer();
+            Image image = videoEncoder.getInputImage(inputIndex);
+            if (image == null) throw new IOException("Encoder did not provide a writable frame");
+            writeYuv(rgba, image, videoWidth, videoHeight);
             long pts = videoFrameIndex * 1000000L / videoFps;
-            videoEncoder.queueInputBuffer(inputIndex, 0, yuv.length, pts, 0);
+            videoEncoder.queueInputBuffer(inputIndex, 0, videoWidth * videoHeight * 3 / 2, pts, 0);
             videoFrameIndex++;
             drainVideoEncoder(false);
             return true;
@@ -265,8 +257,7 @@ public class MainActivity extends Activity {
     public synchronized boolean finishVideo() {
         try {
             if (videoEncoder == null) throw new IOException("No video export is active");
-            int inputIndex = videoEncoder.dequeueInputBuffer(10000);
-            if (inputIndex >= 0) videoEncoder.queueInputBuffer(inputIndex, 0, 0,
+            videoEncoder.queueInputBuffer(awaitInputBuffer(), 0, 0,
                     videoFrameIndex * 1000000L / videoFps, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
             drainVideoEncoder(true);
             videoEncoder.stop();
@@ -292,12 +283,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Wait for a free input buffer, draining output meanwhile so the encoder cannot stall. */
+    private int awaitInputBuffer() throws IOException {
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (System.nanoTime() < deadline) {
+            int index = videoEncoder.dequeueInputBuffer(10000);
+            if (index >= 0) return index;
+            drainVideoEncoder(false);
+        }
+        throw new IOException("Video encoder input timed out");
+    }
+
     private void drainVideoEncoder(boolean end) throws IOException {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        long deadline = System.nanoTime() + 10_000_000_000L;
         while (true) {
             int index = videoEncoder.dequeueOutputBuffer(info, end ? 10000 : 0);
             if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
                 if (!end) break;
+                if (System.nanoTime() > deadline) throw new IOException("Video encoder did not finish");
                 continue;
             }
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -306,6 +310,8 @@ public class MainActivity extends Activity {
                 videoMuxer.start();
                 videoMuxerStarted = true;
             } else if (index >= 0) {
+                // Codec setup data is already in the track format; it must not be written as a sample.
+                if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0;
                 ByteBuffer data = videoEncoder.getOutputBuffer(index);
                 if (data != null && info.size > 0 && videoMuxerStarted) {
                     data.position(info.offset);
@@ -319,34 +325,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    private byte[] rgbaToYuv420(byte[] rgba, int width, int height, int format) throws IOException {
-        int frame = width * height;
-        if (rgba.length != frame * 4) throw new IOException("Invalid RGBA frame size");
-        byte[] out = new byte[frame * 3 / 2];
-        int uStart = frame, vStart = frame + frame / 4;
+    private static void writeYuv(byte[] rgba, Image image, int width, int height) {
+        Image.Plane[] planes = image.getPlanes();
+        ByteBuffer yp = planes[0].getBuffer(), up = planes[1].getBuffer(), vp = planes[2].getBuffer();
+        int yRow = planes[0].getRowStride(), yStep = planes[0].getPixelStride();
+        int uRow = planes[1].getRowStride(), uStep = planes[1].getPixelStride();
+        int vRow = planes[2].getRowStride(), vStep = planes[2].getPixelStride();
         for (int y = 0; y < height; y++) {
             int sourceY = height - 1 - y; // WebGL readPixels starts at the bottom row.
             for (int x = 0; x < width; x++) {
                 int p = (sourceY * width + x) * 4;
                 int r = rgba[p] & 255, g = rgba[p + 1] & 255, b = rgba[p + 2] & 255;
                 int yy = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
-                out[y * width + x] = (byte) Math.max(0, Math.min(255, yy));
+                yp.put(y * yRow + x * yStep, (byte) Math.max(0, Math.min(255, yy)));
                 if ((y & 1) == 0 && (x & 1) == 0) {
                     int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
                     int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
-                    int ci = (y / 2) * (width / 2) + (x / 2);
-                    if (format == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar) {
-                        out[uStart + ci] = (byte) Math.max(0, Math.min(255, u));
-                        out[vStart + ci] = (byte) Math.max(0, Math.min(255, v));
-                    } else {
-                        int uv = frame + ci * 2;
-                        out[uv] = (byte) Math.max(0, Math.min(255, u));
-                        out[uv + 1] = (byte) Math.max(0, Math.min(255, v));
-                    }
+                    up.put((y / 2) * uRow + (x / 2) * uStep, (byte) Math.max(0, Math.min(255, u)));
+                    vp.put((y / 2) * vRow + (x / 2) * vStep, (byte) Math.max(0, Math.min(255, v)));
                 }
             }
         }
-        return out;
     }
 
     @JavascriptInterface

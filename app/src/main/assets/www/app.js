@@ -17,7 +17,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { zipSync } from 'three/addons/libs/fflate.module.js';
 import * as M from './mesh.js';
 import { createEditor } from './editor.js';
-import { tracks, setKey, evaluate, EASE } from './anim.js';
+import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
 const $ = id => document.getElementById(id);
 const deg = THREE.MathUtils.degToRad;
@@ -598,12 +598,21 @@ function addKey() {
   if (!owner) return say('Select an object, or set Key target to camera or light');
   const before=JSON.stringify(tracks[owner]||{});
   const activeChannels = keyGroups[keyTarget]?.[activeKeyGroup] || channels[keyTarget];
-  for (const c of activeChannels) setKey(owner, c, time.t, readChannel(owner, c));
+  const values = activeChannels.map(c => readChannel(owner, c));
+  if (activeChannels[0] === 'rx') {
+    const set = tracks[owner], before_t = set?.rx?.filter(k => k.t < time.t - 1e-4).pop();
+    const object = objects.find(x => x.id === +owner);
+    if (before_t && object?.root.rotation.order === 'XYZ') {
+      const previous = ['rx', 'ry', 'rz'].map(c => set[c]?.length ? evaluate(set[c], before_t.t) : 0);
+      values.splice(0, 3, ...closestEuler(previous, values));
+    }
+  }
+  activeChannels.forEach((c, i) => setKey(owner, c, time.t, values[i]));
   const after=JSON.stringify(tracks[owner]||{});
-  const restore=value=>()=>{if(value==='{}')delete tracks[owner];else tracks[owner]=JSON.parse(value);selectedTimelineKey=null;applyTime();drawTimeline();drawGraph();};
+  const restore=value=>()=>{if(value==='{}')delete tracks[owner];else tracks[owner]=JSON.parse(value);selectedTimelineKey=null;graph.key=null;applyTime();drawTimeline();drawGraph();};
   history.push(restore(before),restore(after));
   say('Keyframe added for ' + (keyTarget === 'object' ? state.selected.name : keyTarget));
-  drawTimeline(); drawGraph();
+  ui();
 }
 let selectedTimelineKey = null;
 function deleteSelectedTimelineKey() {
@@ -675,6 +684,7 @@ function applyTime() {
       }
     } else for (const c in set) writeChannel(owner, c, evaluate(set[c], time.t));
   }
+  followActiveCamera();
   updateMotionPath();
   for (const o of objects) {
     if (o.mixer) {
@@ -686,6 +696,15 @@ function applyTime() {
       if (!time.playing || Math.abs(o.video.currentTime - want) > 0.25) o.video.currentTime = want;
     }
   }
+}
+// Looking through an animated camera: the view must follow the keys, not overwrite them.
+function followActiveCamera() {
+  const o = objects.find(x => x.id === activeViewportCameraId);
+  if (!o || !tracks[o.id] || gizmo.dragging) return;
+  o.root.updateMatrixWorld(true);
+  o.root.getWorldPosition(camera.position);
+  o.root.getWorldQuaternion(camera.quaternion);
+  orbit.target.set(0, 0, -5).applyQuaternion(camera.quaternion).add(camera.position);
 }
 function setPlaying(on) {
   time.playing = on;
@@ -844,9 +863,27 @@ function handles() {
   const at = i => [m.x(a.t + (b.t - a.t) * a.h[i]), m.y(a.v + (b.v - a.v) * a.h[i + 1])];
   return [{ i: 0, at: at(0), from: [m.x(a.t), m.y(a.v)], a, b }, { i: 2, at: at(2), from: [m.x(b.t), m.y(b.v)], a, b }];
 }
+// Undo support for every change made inside the graph editor.
+function curveEdit() {
+  const owner = ownerId(), before = JSON.stringify(tracks[owner] || {});
+  return () => {
+    const after = JSON.stringify(tracks[owner] || {});
+    if (after === before) return;
+    const restore = value => () => { tracks[owner] = JSON.parse(value); selectedTimelineKey = null; graph.key = null; applyTime(); drawTimeline(); drawGraph(); };
+    history.push(restore(before), restore(after));
+  };
+}
+let finishCurveEdit = null;
+function endGraphDrag() {
+  graph.drag = null;
+  finishCurveEdit?.();
+  finishCurveEdit = null;
+  drawTimeline(); drawGraph();
+}
 $('graph').addEventListener('pointerdown', e => {
   const list = curve();
   if (!list) return;
+  finishCurveEdit = curveEdit();
   const p = [e.offsetX, e.offsetY], m = graph.map;
   const near = q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 20;
   const h = handles().find(h => near(h.at));
@@ -879,7 +916,8 @@ function moveGraph(e, first) {
   drawGraph();
 }
 $('graph').addEventListener('pointermove', e => moveGraph(e));
-$('graph').addEventListener('pointerup', () => { graph.drag = null; drawGraph(); });
+$('graph').addEventListener('pointerup', endGraphDrag);
+$('graph').addEventListener('pointercancel', endGraphDrag);
 
 // ---------- camera, light, rendering ----------
 const composer = new EffectComposer(renderer);
@@ -931,7 +969,7 @@ async function syncFilamentScene() {
   if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
   // Apply current Anora light controls before snapshotting the scene for Filament.
   applySettings();
-  const roots = [ground, sun, ...objects.filter(o => o.root && o.root.visible).map(o => o.root)];
+  const roots = [ground, ...objects.filter(o => o.kind !== 'camera' && o.root && o.root.visible).map(o => o.root)];
   // GLTFExporter accepts a Scene/Object3D, not an array. Clone into an isolated
   // snapshot so exporting never reparents or temporarily removes live editor objects.
   const snapshot = new THREE.Scene();
@@ -957,6 +995,13 @@ async function syncFilamentScene() {
     throw new Error(detail || 'Filament could not load the scene snapshot.');
   }
 }
+function syncFilamentLight() {
+  if (!window.AndroidFilament) return;
+  applySettings();
+  const d = sun.position.clone().normalize().negate();
+  AndroidFilament.setLighting(d.x, d.y, d.z, sun.color.r, sun.color.g, sun.color.b,
+    sun.intensity, env.intensity, renderer.toneMappingExposure);
+}
 async function setRenderEngine(engine) {
   if (engine === 'advanced') {
     say('Anora Advanced is still under development; Original remains active.');
@@ -967,6 +1012,7 @@ async function setRenderEngine(engine) {
       say('Preparing scene for Google Filament…');
       await syncFilamentScene();
       filamentViewportBounds();
+      syncFilamentLight();
       AndroidFilament.setVisible(true);
       renderer.domElement.style.opacity = '0';
       document.documentElement.classList.add('filament-active');
@@ -1058,17 +1104,24 @@ function filamentRenderCamera(width,height) {
 async function captureFilamentCanvas(width,height) {
   await syncFilamentScene();
   filamentRenderCamera(width,height);
+  // prepareRenderCamera has just set the render camera's exposure.
+  const exposure = renderer.toneMappingExposure;
+  const d = sun.position.clone().normalize().negate();
+  AndroidFilament.setLighting(d.x, d.y, d.z, sun.color.r, sun.color.g, sun.color.b, sun.intensity, env.intensity, exposure);
   const encoded = AndroidFilament.captureFrameBase64();
   if (!encoded) throw new Error('Filament frame readback failed or timed out.');
-  const rect = $('view').getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
-  const sourceWidth = Math.max(1,Math.round(rect.width*ratio));
-  const sourceHeight = Math.max(1,Math.round(rect.height*ratio));
+  // Ask the native side for the real surface size; CSS pixels times DPR can be off by one.
+  const sourceWidth = AndroidFilament.getCaptureWidth();
+  const sourceHeight = AndroidFilament.getCaptureHeight();
   const binary = atob(encoded), raw = new Uint8Array(binary.length);
   for(let i=0;i<binary.length;i++) raw[i]=binary.charCodeAt(i);
   if(raw.length !== sourceWidth*sourceHeight*4) throw new Error('Filament returned an unexpected pixel buffer size.');
   const source = document.createElement('canvas');
   source.width=sourceWidth;source.height=sourceHeight;
-  source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(raw.buffer),sourceWidth,sourceHeight),0,0);
+  // Native readback starts at the bottom row; a canvas starts at the top.
+  const upright = new Uint8ClampedArray(raw.length), stride = sourceWidth*4;
+  for(let y=0;y<sourceHeight;y++) upright.set(raw.subarray(y*stride,(y+1)*stride),(sourceHeight-1-y)*stride);
+  source.getContext('2d').putImageData(new ImageData(upright,sourceWidth,sourceHeight),0,0);
   const output = document.createElement('canvas');
   output.width=width;output.height=height;
   const context=output.getContext('2d');
@@ -1116,7 +1169,7 @@ async function exportFilamentMp4() {
   if(renderConfig.motionBlur)return say('Filament motion-blur MP4 is not yet supported. Disable Motion blur to render with Filament.');
   const [width,height]=renderConfig.size.split('x').map(Number);
   const fps=Math.max(1,Math.min(60,Number(renderConfig.fps)||30));
-  const count=Math.min(1800,Math.max(1,Math.round(time.frames)));
+  const count=exportFrameCount(time.frames,time.fps,fps);
   if(!renderCameraObject())return say('Add a camera before rendering MP4.');
   if(await ask(`Render ${count} frames at ${width}×${height}, ${fps} FPS with Google Filament?`,['Render MP4','Cancel'])!=='Render MP4')return;
   setPlaying(false);busy=true;hideHelpers();
@@ -1148,9 +1201,11 @@ function hideHelpers() {
   editor.exit();
   clearPreview();
   gizmoHelper.visible = false;
+  if (motionPath.line) motionPath.line.visible = motionPath.points.visible = false;
 }
 function showHelpers() {
   gizmoHelper.visible = true;
+  if (motionPath.line) motionPath.line.visible = motionPath.points.visible = true;
   screenSize();
   ui();
 }
@@ -1221,7 +1276,7 @@ async function exportMp4() {
   }
   const [width,height]=renderConfig.size.split('x').map(Number);
   const fps=Math.max(1,Math.min(60,Number(renderConfig.fps)||30));
-  const count=Math.min(1800,Math.max(1,Math.round(time.frames)));
+  const count=exportFrameCount(time.frames,time.fps,fps);
   if (!renderCameraObject()) return say('Add and select a render camera first.');
   if (await ask(`Render ${count} frames at ${width}×${height}, ${fps} FPS as MP4?`,['Render MP4','Cancel'])!=='Render MP4') return;
   setPlaying(false);
@@ -1254,7 +1309,7 @@ async function exportMp4() {
     for(let frame=0;frame<count;frame++){
       const accum=new Float32Array(pixels.length);
       for(const offset of samples){
-        time.t=Math.max(0,Math.min((time.frames-1)/fps,(frame+offset)/fps));
+        time.t=Math.max(0,Math.min((count-1)/fps,(frame+offset)/fps));
         applyTime();
         for(const o of objects) if(o.video?.seeking) await new Promise(resolve=>{
           const done=()=>resolve();o.video.addEventListener('seeked',done,{once:true});setTimeout(done,700);
@@ -1528,7 +1583,7 @@ const basePages = {
   },
   Animate() {
     title('Key target');
-    choose([['object', 'Selected object'], ['camera', 'Camera'], ['light', 'Light']], keyTarget, v => {
+    choose([['object', 'Selected object'], ['camera', 'Viewport view (not rendered)'], ['light', 'Light']], keyTarget, v => {
       keyTarget = v;
       activeKeyGroup = Object.keys(keyGroups[keyTarget])[0];
       graph.key = null; graph.channel = '';
@@ -1560,8 +1615,10 @@ const basePages = {
     note('Other axes in this property group appear as muted reference curves. Each axis keeps its own keys and timing.');
     for (const [text, mode] of [['Smooth', 'bezier'], ['Linear', 'linear'], ['Step', 'constant']]) button(text, () => {
       if (!graph.key) return say('Tap a point on the graph first');
+      const done = curveEdit();
       graph.key.mode = mode;
       graph.key.h = EASE.slice();
+      done();
       applyTime();
       drawGraph();
     });
@@ -1623,8 +1680,8 @@ const pages = {
     note('Active engine: ' + (renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original'));
     button('Choose viewport render engine',showRenderEnginePad);
     if (renderEngineState.selected === 'filament') {
-      note('Filament currently displays a GLB scene snapshot. Refresh after scene edits; animation playback and final-render capture are not yet connected.');
-      button('Refresh Filament scene',syncFilamentScene);
+      note('Filament shows a snapshot of the scene. Refresh after edits; live animation playback is not connected, but exports snapshot every frame.');
+      button('Refresh Filament scene',()=>syncFilamentScene().then(syncFilamentLight).catch(e=>say('Filament refresh failed: '+e.message)));
     }
     title('Active render camera');const list=cameraObjects();
     if(!list.length){note('Rendering is disabled until a camera is added.');button('＋ Add camera',()=>createCamera('Camera'));return;}
@@ -1731,8 +1788,6 @@ function ui() {
   $('time').style.display = 'flex';
   document.body.classList.toggle('timeline-expanded', timelineExpanded);
   document.body.classList.toggle('graph-open', graph.on);
-  $('graph').style.bottom = 'var(--timeline-height)';
-  $('graph').style.height = graph.on ? '100px' : '0px';
   drawGraph();
   screenSize();
 }
@@ -1766,12 +1821,12 @@ function writeProjects(items) {
 }
 function projectSnapshot() {
   return {
-    format:'anora-project', version:4, name:state.projectName, savedAt:new Date().toISOString(),
+    format:'anora-project', version:4, animation:snapshotTracks(), name:state.projectName, savedAt:new Date().toISOString(),
     settings:{light:{...light},camera:{...cam},environment:{...env},time:{t:time.t,fps:time.fps,frames:time.frames},renderCameraId},
     objects:objects.filter(o=>(o.kind==='prim'&&o.mesh)||o.kind==='camera').map(o=>o.kind==='camera'?({
-      kind:'camera',name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
+      kind:'camera',id:o.id,name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
     }):({
-      kind:'prim',name:o.name,mesh:M.clone(o.mesh),
+      kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),
       position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
       material: {color:o.root.material.color?.getHex?.() ?? 0xc8c8c8,roughness:o.root.material.roughness ?? .4,metalness:o.root.material.metalness ?? 0}
     }))
@@ -1798,13 +1853,15 @@ function restoreProject(data) {
   history.done.length=0; history.undone.length=0;
   const restored = [];
   let restoredRenderCameraId = null;
+  const idMap = new Map();
   for (const item of data.objects) {
-    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);c.cameraSettings={...cameraDefaults,...item.cameraSettings};rebuildCameraGizmo(c);if(item.isRenderCamera)restoredRenderCameraId=c.id;restored.push(c);continue;}
+    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);idMap.set(String(item.id),c.id);c.cameraSettings={...cameraDefaults,...item.cameraSettings};rebuildCameraGizmo(c);if(item.isRenderCamera)restoredRenderCameraId=c.id;restored.push(c);continue;}
     const material=newMaterial();
     if(item.material){material.color.setHex(item.material.color);material.roughness=item.material.roughness;material.metalness=item.material.metalness;}
     const built=shape(item.mesh,material);
     const o=add(built.mesh,'prim',item.name||'Mesh');
     Object.assign(o,{mesh:M.clone(item.mesh),faceOfTri:built.faceOfTri});
+    idMap.set(String(item.id),o.id);
     o.root.position.fromArray(item.position||[0,0,0]);
     o.root.rotation.fromArray(item.rotation||[0,0,0]);
     o.root.scale.fromArray(item.scale||[1,1,1]);
@@ -1816,7 +1873,9 @@ function restoreProject(data) {
   // The permanent scene camera is not project content; an empty project still needs a starter mesh.
   if(!cameraObjects().length)createCamera('Camera');
   if(!restored.some(o=>o.kind==='prim'))restored.push(primitive('Cube'));
-  select(restored[0]); applySettings(); editorView(); say('Opened '+state.projectName);
+  restoreTracks(data.animation, idMap);
+  history.done.length=0; history.undone.length=0;
+  select(restored[0]); applyTime(); applySettings(); editorView(); say('Opened '+state.projectName);
 }
 function renderRecentProjects() {
   const host=$('recentProjects'); host.replaceChildren();
@@ -1836,6 +1895,8 @@ function newAnoraProject() {
   // Keep the dedicated scene camera; clear only user-created content.
   for (const o of [...objects]) if (o.kind !== 'camera') detach(o);
   history.done.length=0; history.undone.length=0;
+  restoreTracks({});
+  time.t=0;time.frames=120;
   state.projectName='Untitled Project';
   state.selected=null;
   primitive('Cube');
@@ -1920,7 +1981,9 @@ function stats(now) {
 // The editor and scene must become usable even when HDR loading is slow or unavailable.
 // Register the camera rig as a genuine scene object so it can be selected, transformed and keyed.
 const cameraSceneObject=createCamera('Camera');
-cameraSceneObject.root.position.set(3,2.4,5);cameraSceneObject.root.lookAt(0,.8,0);cameraSceneObject.root.updateMatrixWorld(true);
+cameraSceneObject.root.position.set(3,2.4,5);
+// A camera looks down -Z. Object3D.lookAt on a Group would point +Z at the target instead.
+cameraSceneObject.root.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(cameraSceneObject.root.position,new THREE.Vector3(0,.8,0),cameraSceneObject.root.up));cameraSceneObject.root.updateMatrixWorld(true);
 renderCameraId=cameraSceneObject.id;
 history.done.length = 0;
 screenSize();

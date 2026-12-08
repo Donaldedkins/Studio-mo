@@ -19,6 +19,8 @@ public final class FilamentSceneBridge {
     private volatile FilamentRenderer renderer;
     private ByteArrayOutputStream pending;
     private volatile String lastError = "";
+    private volatile int captureWidth;
+    private volatile int captureHeight;
 
     public FilamentSceneBridge(Activity activity, FrameLayout host) {
         this.activity = activity;
@@ -142,6 +144,20 @@ public final class FilamentSceneBridge {
     }
 
     @JavascriptInterface
+    public void setLighting(double dx, double dy, double dz, double r, double g, double b,
+                            double power, double ambientPower, double exposure) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(
+                () -> target.setLighting(dx, dy, dz, r, g, b, power, ambientPower, exposure));
+    }
+
+    @JavascriptInterface
+    public int getCaptureWidth() { return captureWidth; }
+
+    @JavascriptInterface
+    public int getCaptureHeight() { return captureHeight; }
+
+    @JavascriptInterface
     public void setViewportRect(int left, int top, int width, int height) {
         FilamentRenderer target = renderer;
         if (target != null) target.getSurfaceView().post(() -> target.setViewportBounds(left, top, width, height));
@@ -155,6 +171,8 @@ public final class FilamentSceneBridge {
         final FilamentRenderer target;
         try { target = ensureRenderer(); } catch (RuntimeException error) { return ""; }
         target.getSurfaceView().post(() -> target.captureFrame(result -> {
+            captureWidth = target.getSurfaceWidth();
+            captureHeight = target.getSurfaceHeight();
             pixels.set(result);
             complete.countDown();
         }));

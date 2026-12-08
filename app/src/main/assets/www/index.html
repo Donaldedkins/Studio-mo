@@ -192,6 +192,19 @@ body.filament-active #view{background:transparent!important}
 #renderEnginePad p{margin:0 0 9px;color:#aab6c4;font-size:10px;line-height:1.45}
 #renderEnginePad button{display:block;width:100%;margin:5px 0;text-align:left;padding:9px}
 #renderEnginePad button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Graph editor size. A canvas does not stretch from left/right alone, so width is explicit. */
+:root{--graph-height:clamp(140px,40vh,300px)}
+body.graph-open #graph{left:0!important;width:100%!important;height:var(--graph-height)!important;bottom:var(--timeline-height,44px)!important;z-index:15!important}
+body.graph-open #view{bottom:calc(var(--timeline-height,44px) + var(--graph-height))!important}
+body.graph-open #tsr,body.graph-open #opbar{bottom:calc(var(--timeline-height,44px) + var(--graph-height) + 8px)!important}
+body.graph-open #panel,body.graph-open #scenePanel{bottom:calc(var(--timeline-height,44px) + var(--graph-height) + 8px)!important}
+body.graph-open #tsr{left:50%!important;transform:translateX(-50%);right:auto!important}
+/* Keyframe ticks share the scrubber's span so they line up with the playhead. */
+#time #keystrip{right:62px!important}
+/* The status toast must never swallow touches meant for the editor underneath. */
+#msg{pointer-events:none}
+body.graph-open #msg{bottom:calc(var(--timeline-height,44px) + var(--graph-height) + 8px)}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 </head><body class="atHome">

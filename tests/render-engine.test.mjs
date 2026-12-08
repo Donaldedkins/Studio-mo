@@ -110,6 +110,6 @@ test('Filament artifacts remain on the same pinned release', () => {
 test('Filament scene snapshots apply current Anora lighting controls first', () => {
   const syncStart = app.indexOf('async function syncFilamentScene()');
   const settingsCall = app.indexOf('applySettings();', syncStart);
-  const rootsSnapshot = app.indexOf('const roots = [ground, sun,', syncStart);
+  const rootsSnapshot = app.indexOf('const roots = [ground,', syncStart);
   assert.ok(syncStart >= 0 && settingsCall > syncStart && settingsCall < rootsSnapshot);
 });

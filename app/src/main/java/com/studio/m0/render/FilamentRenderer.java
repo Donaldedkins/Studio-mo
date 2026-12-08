@@ -13,6 +13,8 @@ import android.widget.FrameLayout;
 import com.google.android.filament.Camera;
 import com.google.android.filament.Engine;
 import com.google.android.filament.Filament;
+import com.google.android.filament.IndirectLight;
+import com.google.android.filament.LightManager;
 import com.google.android.filament.Renderer;
 import com.google.android.filament.Scene;
 import com.google.android.filament.SwapChain;
@@ -48,6 +50,8 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     private AssetLoader assetLoader;
     private ResourceLoader resourceLoader;
     private FilamentAsset asset;
+    private int sunEntity;
+    private IndirectLight ambient;
     private boolean running;
     private boolean disposed;
     private int surfaceWidth;
@@ -64,13 +68,15 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         surfaceView.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        host.addView(surfaceView, lp);
+        // Index 0 keeps the 3D surface behind the transparent WebView, so menus stay usable.
+        host.addView(surfaceView, 0, lp);
         uiHelper = new UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK);
         uiHelper.setOpaque(true);
         uiHelper.setRenderCallback(new UiHelper.RendererCallback() {
             @Override public void onNativeWindowChanged(Surface surface) {
                 if (swapChain != null) engine.destroySwapChain(swapChain);
-                swapChain = engine.createSwapChain(surface, uiHelper.getSwapChainFlags());
+                // 0x2 is CONFIG_READABLE, required before readPixels can be used for export.
+                swapChain = engine.createSwapChain(surface, uiHelper.getSwapChainFlags() | 0x2L);
                 schedule();
             }
             @Override public void onDetachedFromSurface() {
@@ -104,6 +110,19 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         materialProvider = new UbershaderProvider(engine);
         assetLoader = new AssetLoader(engine, materialProvider, EntityManager.get());
         resourceLoader = new ResourceLoader(engine);
+        sunEntity = EntityManager.get().create();
+        new LightManager.Builder(LightManager.Type.DIRECTIONAL)
+                .color(1.0f, 0.96f, 0.85f)
+                .intensity(2.0f)
+                .direction(0.5f, -0.7f, -0.5f)
+                .castShadows(true)
+                .build(engine, sunEntity);
+        scene.addEntity(sunEntity);
+        Renderer.ClearOptions clear = renderer.getClearOptions();
+        clear.clear = true;
+        clear.clearColor = new float[]{0.023f, 0.026f, 0.033f, 1.0f};
+        renderer.setClearOptions(clear);
+        setLighting(0.5, -0.7, -0.5, 1.0, 0.96, 0.85, 2.0, 1.0, 1.0);
         uiHelper.attachTo(surfaceView);
     }
 
@@ -128,6 +147,33 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         camera.lookAt(ex, ey, ez, tx, ty, tz, ux, uy, uz);
         camera.setProjection(safeFov, safeAspect, safeNear, safeFar, Camera.Fov.VERTICAL);
     }
+
+    /**
+     * Anora's light values are the same small numbers the WebGL renderer uses, not real-world lux,
+     * so the camera exposure is set relative to 1.0 instead of Filament's bright-sunlight default.
+     */
+    public void setLighting(double dx, double dy, double dz, double r, double g, double b,
+                            double power, double ambientPower, double exposure) {
+        if (disposed || camera == null) return;
+        // aperture 1, shutter 1.2 s, ISO 100 gives an exposure multiplier of exactly 1.
+        camera.setExposure(1.0f, 1.2f, (float) (100.0 * Math.max(0.1, exposure)));
+        LightManager lights = engine.getLightManager();
+        int sun = lights.getInstance(sunEntity);
+        lights.setDirection(sun, (float) dx, (float) dy, (float) dz);
+        lights.setColor(sun, (float) r, (float) g, (float) b);
+        lights.setIntensity(sun, (float) power);
+        IndirectLight previous = ambient;
+        ambient = new IndirectLight.Builder()
+                .irradiance(1, new float[]{0.65f, 0.68f, 0.72f})
+                .intensity((float) Math.max(0.0, ambientPower))
+                .build(engine);
+        scene.setIndirectLight(ambient);
+        if (previous != null) engine.destroyIndirectLight(previous);
+    }
+
+    public int getSurfaceWidth() { return surfaceWidth; }
+
+    public int getSurfaceHeight() { return surfaceHeight; }
 
     public void setVisible(boolean visible) {
         if (disposed) return;
@@ -157,6 +203,10 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
      * Must be invoked on the Android UI/render thread. The callback is dispatched on that thread.
      */
     public void captureFrame(Consumer<byte[]> callback) {
+        captureFrame(callback, 60);
+    }
+
+    private void captureFrame(Consumer<byte[]> callback, int attempts) {
         if (disposed || !uiHelper.isReadyToRender() || swapChain == null ||
                 surfaceWidth <= 0 || surfaceHeight <= 0) {
             callback.accept(null);
@@ -166,7 +216,9 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         final int height = surfaceHeight;
         final ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
         if (!renderer.beginFrame(swapChain, System.nanoTime())) {
-            callback.accept(null);
+            // Frame pacing: the GPU is still busy. Try again shortly instead of failing the export.
+            if (attempts > 0) surfaceView.postDelayed(() -> captureFrame(callback, attempts - 1), 16);
+            else callback.accept(null);
             return;
         }
         try {
@@ -184,6 +236,8 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         } finally {
             renderer.endFrame();
         }
+        // Push the readback through the GPU so its callback is delivered.
+        engine.flushAndWait();
     }
 
     private void schedule() {
@@ -223,6 +277,9 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (assetLoader != null) assetLoader.destroy();
         if (materialProvider != null) { materialProvider.destroyMaterials(); materialProvider.destroy(); }
         if (engine != null) {
+            if (ambient != null) engine.destroyIndirectLight(ambient);
+            engine.destroyEntity(sunEntity);
+            EntityManager.get().destroy(sunEntity);
             engine.destroyView(filamentView);
             engine.destroyRenderer(renderer);
             engine.destroyScene(scene);

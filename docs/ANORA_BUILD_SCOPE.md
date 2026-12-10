@@ -1,6 +1,12 @@
 # Anora incremental build scope policy
 
-## Current task
+## Current task (2026-12-10): trunk, safe releases and hand-off log
+Approved by the owner's collaborator on 2026-12-10. Applied to `anora-fix-animation-render` (the build 169 code) and to the new branch `anora-trunk` created from it. No app code changed.
+- `anora-trunk` is the single branch that publishes installable releases. Branches carrying this workflow build and test only and never move the latest-release pointer.
+- Releases are signed with a permanent key from the repository secret `ANORA_DEBUG_KEYSTORE_B64`. Until it exists, trunk builds but does not publish, so testers never get an APK that refuses to update. The old cache key is only a temporary fallback.
+- `AGENTS.md` and `docs/PROGRESS.md` joined the allowlist. Every push that changes anything must also update `docs/PROGRESS.md`, or the build is blocked.
+
+## Earlier task: isolated render-engine experiment
 Isolated render-engine integration experiment based on Build 96. The user approved ten paths on branch `anora-render-engine-isolated-2026-12-06`, including the workflow safeguard.
 
 ## Added for the animation / graph / render fix task
@@ -19,27 +25,30 @@ The owner asked for fixes to animation, keyframes, the graph editor, Filament an
 - `scripts/check-build-scope.mjs`
 - `docs/ANORA_BUILD_SCOPE.md`
 - `.github/workflows/main.yml`
+- `AGENTS.md`
+- `docs/PROGRESS.md`
 
-No other path is authorised. The allowlist checker rejects every other changed path.
+No other path is authorised. The checker rejects every other changed path, and any change that does not also update `docs/PROGRESS.md`.
 
 ## Protected compartments
-All other files and directories remain protected, including manifest, resources, signing, Gradle wrapper, settings.gradle, project/import/export modules, stylesheets, existing APKs and all other branches. Do not merge or publish over an existing release.
+All other files and directories remain protected, including manifest, resources, Gradle wrapper, settings.gradle, project/import/export modules, stylesheets, existing APKs and all other branches. Signing changes are limited to the approved 2026-12-10 move to a permanent repository-secret key. Do not publish over an existing release.
 
 ## Renderer architecture and constraints
 - Preserve the existing Three.js renderer as Anora Original.
 - Filament must be the genuine Google Filament Android runtime, not a Three.js preset or UI label.
 - The Anora scene remains authoritative. Filament receives GLB snapshots through the isolated scene bridge.
 - Engine selection must not silently change the engine used for final still, sequence or MP4 output. Do not claim export parity until a native render readback/capture path is implemented and tested.
-- The Advanced engine is not considered implemented until it has an independently measured rendering pipeline. Do not label an unimplemented preset as a separate engine.
-- No changes to the protected Android manifest, SDK, resources or release/signing configuration.
-- The isolated render-engine branch may build and test, but its workflow must never publish an APK or move the latest-release pointer.
+- The Advanced engine is not implemented until it has an independently measured rendering pipeline. Do not label an unimplemented preset as a separate engine.
+- No changes to the protected Android manifest, SDK or resources.
+- Only `anora-trunk` may publish an APK or move the latest-release pointer.
 
 ## Validation gates
-1. Run render-engine regression tests and existing animation regression tests.
+1. Run render-engine and animation regression tests.
 2. Run JavaScript syntax checks.
-3. Run the exact changed-file allowlist check against base and head commits.
+3. Run the changed-file allowlist check, including the progress-log rule.
 4. Resolve Gradle dependency and Java compilation issues before claiming a successful build.
 5. Test on-device surface lifecycle, scene synchronisation, switching, RGBA readback orientation, memory and all supported export paths.
-6. Review the exact diff. Do not merge or publish an APK without separate explicit approval.
+6. Review the exact diff. Merge into `anora-trunk` only with explicit approval.
 
-- Native Filament is now lazy-initialized only after explicit engine selection. Normal app launch and Anora Original remain independent of native Filament/GPU initialization; initialization failures are returned to the UI as a renderer-unavailable state. Activity pause/resume/dispose are forwarded only when the optional renderer exists.
+- Native Filament is lazy-initialized only after explicit engine selection. Normal launch and Anora Original stay independent of native Filament/GPU initialization; failures reach the UI as a renderer-unavailable state. Activity pause/resume/dispose are forwarded only when the optional renderer exists.
+- 

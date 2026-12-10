@@ -1,9 +1,50 @@
 name: Build Anora 3D APK
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      export_signing_key:
+        description: 'One-time only: export the cached signing key (encrypted) instead of building'
+        type: boolean
+        default: false
 permissions:
   contents: write
+concurrency:
+  group: anora-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  # Only this branch publishes installable releases. Every other branch builds and tests only.
+  TRUNK_BRANCH: anora-trunk
 jobs:
+  # One-time helper. Run it on anora-fix-animation-render, because GitHub caches
+  # are only visible to the branch that created them.
+  export-signing-key:
+    if: github.event_name == 'workflow_dispatch' && inputs.export_signing_key
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore the cached signing key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: anora-3d-debug-key-v1
+          fail-on-cache-miss: true
+      - name: Encrypt the key
+        env:
+          PASS: ${{ secrets.KEY_EXPORT_PASSPHRASE }}
+        run: |
+          if [ -z "$PASS" ]; then echo "::error::Add the repository secret KEY_EXPORT_PASSPHRASE first."; exit 1; fi
+          sha256sum ~/.android/debug.keystore
+          base64 -w0 ~/.android/debug.keystore > keystore.b64
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in keystore.b64 -out anora-keystore.b64.enc -pass env:PASS
+          rm keystore.b64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anora-signing-key-encrypted
+          path: anora-keystore.b64.enc
+          retention-days: 1
+
   scope-and-tests:
+    if: github.event_name != 'workflow_dispatch' || !inputs.export_signing_key
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +63,7 @@ jobs:
           node --experimental-default-type=module --check app/src/main/assets/www/editor.js
           node --experimental-default-type=module --check app/src/main/assets/www/anim.js
           node --experimental-default-type=module --check app/src/main/assets/www/mesh.js
-      - name: Enforce approved change scope
+      - name: Enforce approved change scope and progress log
         env:
           BEFORE: ${{ github.event.before }}
           HEAD: ${{ github.sha }}
@@ -32,11 +73,14 @@ jobs:
             BEFORE="$(git rev-parse "$HEAD^")"
           fi
           node --experimental-default-type=module scripts/check-build-scope.mjs "$BEFORE" "$HEAD"
+
   build:
     needs: scope-and-tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -44,28 +88,62 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - uses: actions/cache@v4
+      - name: Load the permanent signing key (repository secret)
+        id: key
+        env:
+          KEY_B64: ${{ secrets.ANORA_DEBUG_KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > ~/.android/debug.keystore
+            echo "permanent=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "permanent=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ANORA_DEBUG_KEYSTORE_B64 is not set. Using the temporary cached key. See docs/PROGRESS.md."
+          fi
+      - name: Fall back to the cached key (temporary, until the secret exists)
+        if: steps.key.outputs.permanent != 'true'
+        uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: anora-3d-debug-key-v1
-      - name: Create the test key if there is none yet
+      - name: Create a test key if there is none yet
         run: |
-          mkdir -p ~/.android
           [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore \
             -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Anora 3D,O=Anora,C=UG"
       - run: gradle :app:assembleDebug --stacktrace -Pandroid.useAndroidX=true
-      - name: Upload installable debug APK
+      - name: Upload debug APK as a build artifact (every branch)
         uses: actions/upload-artifact@v4
         with:
           name: Anora-3D-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-      - name: Publish Anora 3D APK
+      - name: Explain why this build was not published
+        if: github.ref_name != env.TRUNK_BRANCH || steps.key.outputs.permanent != 'true'
+        run: |
+          if [ "$GITHUB_REF_NAME" != "$TRUNK_BRANCH" ]; then
+            echo "::notice::Not published: only $TRUNK_BRANCH publishes releases. The APK is a build artifact."
+          else
+            echo "::warning::Not published: trunk releases need the permanent signing key secret, so testers never get an APK that refuses to update."
+          fi
+      - name: Publish Anora 3D APK with progress notes (trunk only)
+        if: github.ref_name == env.TRUNK_BRANCH && steps.key.outputs.permanent == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Anora-3D.apk
+          PREV="$(git tag --list 'anora-3d-build*' --sort=-creatordate | head -n 1)"
+          {
+            echo "Installable Anora 3D Android APK from \`$TRUNK_BRANCH\` at commit ${GITHUB_SHA::7}."
+            echo
+            echo "### Latest progress entry (docs/PROGRESS.md)"
+            awk '/^## 20/{n++} n==1' docs/PROGRESS.md
+            echo
+            echo "### Commits since ${PREV:-the first trunk build}"
+            if [ -n "$PREV" ]; then git log --oneline --no-merges "$PREV..HEAD"; else git log --oneline --no-merges -n 20; fi
+          } > release-notes.md
           gh release create "anora-3d-build$GITHUB_RUN_NUMBER" Anora-3D.apk --target "$GITHUB_SHA" \
-            --title "Anora 3D Android build $GITHUB_RUN_NUMBER" --notes "Installable Anora 3D Android APK." --latest
+            --title "Anora 3D Android build $GITHUB_RUN_NUMBER" --notes-file release-notes.md --latest
+            

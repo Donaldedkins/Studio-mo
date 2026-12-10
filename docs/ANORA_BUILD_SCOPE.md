@@ -1,5 +1,12 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-10): robust storage and first modules
+Approved by the owner on 2026-12-10 ("do all of them"). New files under these prefixes may be added and changed without further approval; the checker allows them by prefix:
+- `app/src/main/assets/www/modules/` (new web modules; first ones: `storage.js`, `frames.js`)
+- `app/src/main/java/com/studio/m0/storage/` (`ProjectStorage.java`: projects as files in private app storage)
+- `tests/` (any new test file)
+Also edited from the allowlist: `app.js` (now imports the modules), `MainActivity.java` (registers `AndroidProjects`), the workflow (runs the new tests) and the checker itself. `mesh.js`, `editor.js`, the manifest and resources remain protected.
+
 ## Current task (2026-12-10): trunk, safe releases and hand-off log
 Approved by the owner's collaborator on 2026-12-10. Applied to `anora-fix-animation-render` (the build 169 code) and to the new branch `anora-trunk` created from it. No app code changed.
 - `anora-trunk` is the single branch that publishes installable releases. Branches carrying this workflow build and test only and never move the latest-release pointer.
@@ -51,4 +58,3 @@ All other files and directories remain protected, including manifest, resources,
 6. Review the exact diff. Merge into `anora-trunk` only with explicit approval.
 
 - Native Filament is lazy-initialized only after explicit engine selection. Normal launch and Anora Original stay independent of native Filament/GPU initialization; failures reach the UI as a renderer-unavailable state. Activity pause/resume/dispose are forwarded only when the optional renderer exists.
-- 

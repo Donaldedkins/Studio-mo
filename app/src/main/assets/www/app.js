@@ -17,6 +17,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { zipSync } from 'three/addons/libs/fflate.module.js';
 import * as M from './mesh.js';
 import { createEditor } from './editor.js';
+import { createProjectStore } from './modules/storage.js';
+import { bytesToBase64, flipRows, rgbaToBottomUpBase64 } from './modules/frames.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
 const $ = id => document.getElementById(id);
@@ -1119,8 +1121,7 @@ async function captureFilamentCanvas(width,height) {
   const source = document.createElement('canvas');
   source.width=sourceWidth;source.height=sourceHeight;
   // Native readback starts at the bottom row; a canvas starts at the top.
-  const upright = new Uint8ClampedArray(raw.length), stride = sourceWidth*4;
-  for(let y=0;y<sourceHeight;y++) upright.set(raw.subarray(y*stride,(y+1)*stride),(sourceHeight-1-y)*stride);
+  const upright = new Uint8ClampedArray(flipRows(raw,sourceWidth,sourceHeight).buffer);
   source.getContext('2d').putImageData(new ImageData(upright,sourceWidth,sourceHeight),0,0);
   const output = document.createElement('canvas');
   output.width=width;output.height=height;
@@ -1130,12 +1131,8 @@ async function captureFilamentCanvas(width,height) {
   return output;
 }
 function canvasRgbaBottomUp(canvas) {
-  const {width,height}=canvas, rgba=canvas.getContext('2d').getImageData(0,0,width,height).data;
-  const bottomUp=new Uint8Array(rgba.length), stride=width*4;
-  for(let y=0;y<height;y++) bottomUp.set(rgba.subarray(y*stride,(y+1)*stride),(height-1-y)*stride);
-  let binary='';
-  for(let i=0;i<bottomUp.length;i+=0x8000) binary+=String.fromCharCode(...bottomUp.subarray(i,Math.min(i+0x8000,bottomUp.length)));
-  return btoa(binary);
+  const {width,height}=canvas;
+  return rgbaToBottomUpBase64(canvas.getContext('2d').getImageData(0,0,width,height).data,width,height);
 }
 async function exportFilamentImage(catcher) {
   if(catcher) return say('Shadow-catcher export is not yet supported by Filament. Choose Beauty PNG; no other renderer will be substituted.');
@@ -1301,11 +1298,7 @@ async function exportMp4() {
     const gl=renderer.getContext();
     const pixels=new Uint8Array(width*height*4);
     const samples=renderConfig.motionBlur?[-0.25,0,0.25]:[0];
-    const base64=bytes=>{
-      let binary='';
-      for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
-      return btoa(binary);
-    };
+    const base64=bytesToBase64;
     for(let frame=0;frame<count;frame++){
       const accum=new Float32Array(pixels.length);
       for(const offset of samples){
@@ -1812,13 +1805,9 @@ function editorView() {
   screenSize();
   ui();
 }
-function readProjects() {
-  try { return JSON.parse(localStorage.getItem('anora.v04.projects') || '[]'); } catch { return []; }
-}
-function writeProjects(items) {
-  if (!prefs.remember) return;
-  try { localStorage.setItem('anora.v04.projects', JSON.stringify(items.slice(0,12))); } catch(e) { say('Device storage is full; export the project file instead.'); }
-}
+// Android keeps projects as files in private storage; a plain browser falls back to localStorage.
+const projects = createProjectStore({ android: window.AndroidProjects, local: (() => { try { return window.localStorage; } catch { return null; } })() });
+try { projects.migrate(); } catch (e) { console.warn('Project migration skipped', e); }
 function projectSnapshot() {
   return {
     format:'anora-project', version:4, animation:snapshotTracks(), name:state.projectName, savedAt:new Date().toISOString(),
@@ -1836,13 +1825,11 @@ async function saveAnoraProject(download=true) {
   const data=projectSnapshot();
   const skipped=objects.filter(o=>o.kind!=='prim' || !o.mesh).length;
   const json=JSON.stringify(data);
-  try {
-    const items=readProjects().filter(p=>p.name!==data.name);
-    items.unshift({name:data.name, savedAt:data.savedAt, data});
-    writeProjects(items);
-  } catch(e) { say('Could not store project locally.'); }
+  let stored = true;
+  if (prefs.remember) stored = projects.save(data).ok;
+  if (!stored) say('Could not keep this project on the device. Use Save to export the project file.');
   if (download) await saveBlob(new Blob([json],{type:'application/json'}),(data.name||'Anora-Project').replace(/[^a-z0-9_-]/gi,'_')+'.anora.json');
-  else say('Project saved on this device');
+  else if (stored) say('Project saved on this device');
   renderRecentProjects();
   if(skipped) say('Saved editable meshes. '+skipped+' imported/media object(s) are not embedded; export those separately.');
 }
@@ -1879,14 +1866,14 @@ function restoreProject(data) {
 }
 function renderRecentProjects() {
   const host=$('recentProjects'); host.replaceChildren();
-  const items=readProjects();
+  const items=projects.list();
   if(!items.length){const p=document.createElement('div');p.className='homecard';p.textContent='No saved projects yet. Create a project and save it to see it here.';host.append(p);return;}
   for(const item of items.slice(0,8)){
     const row=document.createElement('div');row.className='projectrow';
     const info=document.createElement('div');info.textContent=item.name||'Untitled Project';
     const small=document.createElement('small');small.textContent=item.savedAt?new Date(item.savedAt).toLocaleString():'Saved on this device';info.append(small);
-    const actions=document.createElement('div');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{try{restoreProject(item.data)}catch(e){say(e.message)}};
-    const del=document.createElement('button');del.textContent='×';del.title='Remove from recent';del.onclick=()=>{writeProjects(readProjects().filter(p=>p!==item));renderRecentProjects()};
+    const actions=document.createElement('div');const open=document.createElement('button');open.textContent='Open';open.onclick=()=>{try{restoreProject(projects.load(item.id))}catch(e){say(e.message)}};
+    const del=document.createElement('button');del.textContent='×';del.title='Remove from recent';del.onclick=()=>{projects.remove(item.id);renderRecentProjects()};
     actions.append(open,del);row.append(info,actions);host.append(row);
   }
 }
@@ -1908,7 +1895,7 @@ function openAnoraProject() {
   pickFiles(false,async ([file])=>{
     if(!file.name.toLowerCase().endsWith('.json')) throw new Error('Choose an .anora.json project file');
     const data=JSON.parse(await file.text());restoreProject(data);
-    const items=readProjects().filter(p=>p.name!==data.name);items.unshift({name:data.name,data,savedAt:data.savedAt});writeProjects(items);
+    if(prefs.remember)projects.save(data);
   });
 }
 function showPreferences() {

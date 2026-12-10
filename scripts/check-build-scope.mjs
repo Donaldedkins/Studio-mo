@@ -16,6 +16,13 @@ const allowed = new Set([
   'AGENTS.md',
   'docs/PROGRESS.md',
 ]);
+// New modules and their tests may be added without a new approval. Everything else stays protected.
+const allowedPrefixes = [
+  'app/src/main/assets/www/modules/',
+  'app/src/main/java/com/studio/m0/storage/',
+  'tests/',
+];
+const isAllowed = path => allowed.has(path) || allowedPrefixes.some(prefix => path.startsWith(prefix));
 const PROGRESS = 'docs/PROGRESS.md';
 const [base, head] = process.argv.slice(2);
 if (!base || !head) {
@@ -24,7 +31,7 @@ if (!base || !head) {
 }
 const changed = execFileSync('git', ['diff', '--name-only', base, head], { encoding: 'utf8' })
   .trim().split(/\r?\n/).filter(Boolean);
-const rejected = changed.filter(path => !allowed.has(path));
+const rejected = changed.filter(path => !isAllowed(path));
 console.log('Changed paths:', changed.length ? changed.join(', ') : '(none)');
 if (rejected.length) {
   console.error('BUILD BLOCKED: paths outside approved scope:', rejected.join(', '));

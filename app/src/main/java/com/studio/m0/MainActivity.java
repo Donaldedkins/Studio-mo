@@ -18,6 +18,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import com.studio.m0.render.FilamentRenderer;
 import com.studio.m0.render.FilamentSceneBridge;
+import com.studio.m0.storage.ProjectStorage;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -63,6 +64,8 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         web.addJavascriptInterface(new Saver(), "AndroidSaver");
+        // Projects live as files in private app storage, not in WebView localStorage.
+        web.addJavascriptInterface(new ProjectStorage(getFilesDir()), "AndroidProjects");
 
         // Serve the bundled files from a private https address so JavaScript modules load.
         web.setWebViewClient(new WebViewClient() {

@@ -57,12 +57,15 @@ jobs:
         run: node --experimental-default-type=module --test tests/animation.test.mjs
       - name: Run render-engine regression tests
         run: node --experimental-default-type=module --test tests/render-engine.test.mjs
+      - name: Run storage and frame-helper tests
+        run: node --experimental-default-type=module --test tests/storage.test.mjs tests/frames.test.mjs
       - name: Check Android WebView module syntax
         run: |
           node --experimental-default-type=module --check app/src/main/assets/www/app.js
           node --experimental-default-type=module --check app/src/main/assets/www/editor.js
           node --experimental-default-type=module --check app/src/main/assets/www/anim.js
           node --experimental-default-type=module --check app/src/main/assets/www/mesh.js
+          for f in app/src/main/assets/www/modules/*.js; do node --experimental-default-type=module --check "$f"; done
       - name: Enforce approved change scope and progress log
         env:
           BEFORE: ${{ github.event.before }}

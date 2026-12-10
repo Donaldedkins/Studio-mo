@@ -3,6 +3,7 @@
 The living record of how far the project is. Read it when you arrive; add an entry before you push (see `AGENTS.md`). Newest entry first.
 
 ## Current state (updated 2026-12-10)
+- Branch `anora-storage-and-modules` (not yet merged, not yet tested on a device): projects now save as files in private app storage instead of WebView `localStorage`; old saved projects migrate automatically on first launch; first two modules (`modules/storage.js`, `modules/frames.js`) split out of `app.js`.
 - Latest tested build: **169** (released 2026-12-09 from `anora-fix-animation-render`): fixes to keyframes, graph editor, render camera, Filament display and MP4 export. Device testing in progress: graph editor (drag a key, undo) and save/reopen keyframes.
 - Source of truth: `anora-trunk`, created 2026-12-10 from the build 169 code.
 - Releases: trunk builds will not publish until the permanent signing key secret is added (Open action 1).
@@ -22,14 +23,22 @@ The living record of how far the project is. Read it when you arrive; add an ent
 ### Open actions
 1. **Save the signing key permanently (one time, soon).** The cached key is deleted by GitHub after about 7 days without a build on `anora-fix-animation-render`. Steps: (a) Settings → Secrets and variables → Actions → New repository secret `KEY_EXPORT_PASSPHRASE` (any long passphrase). (b) Actions → "Build Anora 3D APK" → Run workflow on branch `anora-fix-animation-render` with "export signing key" ticked. (c) Download the artifact `anora-signing-key-encrypted`. (d) Decrypt: `openssl enc -d -aes-256-cbc -pbkdf2 -in anora-keystore.b64.enc -pass pass:YOUR_PASSPHRASE`. (e) Save the output as repository secret `ANORA_DEBUG_KEYSTORE_B64`. (f) Delete `KEY_EXPORT_PASSPHRASE`.
 2. Other branches still carry the old workflow, which publishes a "latest" release on every push. Avoid pushing to them; move their work into trunk.
-3. Check which feature branches are already contained in build 169 before merging anything.
+3. Branch check done 2026-12-10: every branch is already contained in trunk except `anora-render-snapshot` (1 commit, `aa92aac`, touches `app.js` only; probably superseded by the isolated render-engine work, review before deleting) and `blender-mobile` (separate Blender port experiment, unrelated to the app).
 
 ### Planned architecture work
 1. Merge feature branches into `anora-trunk` one at a time, running tests after each.
-2. Split `app.js` (about 100 KB) into modules (scene, tools, timeline, export, UI, storage) with tests guarding each split.
+2. Keep splitting `app.js` (about 100 KB) into modules under `modules/` (scene, tools, timeline, export, UI), each with behaviour tests. Done so far: storage, frame helpers. Next candidates: the duplicated MP4 export loops, then the timeline and graph editor.
 3. Keep the Filament renderer isolated behind `FilamentSceneBridge`.
 
 ## Log
+
+## 2026-12-10 - Robust project storage, first modules, docs (who: Claude)
+- Branch: `anora-storage-and-modules` (from `anora-trunk`).
+- Changed: new `storage/ProjectStorage.java` (projects as atomic files in private app storage, id validated against path tricks) exposed to the page as `AndroidProjects`; new `modules/storage.js` (device files, falls back to localStorage in a browser, one-time migration of old saved projects, old copy kept unless every project is copied safely); new `modules/frames.js` (pixel helpers moved out of `app.js`); `app.js` uses them; scope checker allows new files under `modules/`, `storage/` and `tests/`; workflow runs the new tests and syntax-checks modules; `AGENTS.md` filled in; scope doc cleaned up.
+- Why: projects lived in WebView localStorage (about 5 MB, last 12 only) and could vanish with cleared app data; `app.js` was one 2,000-line file and the scope checker blocked the planned split; `AGENTS.md` was an unfilled template.
+- Tested: 29 Node tests pass (11 new behaviour tests for storage and frames); Java `ProjectStorage` compiled and checked with a small harness (write, overwrite, list, remove, path-traversal ids refused, no temp leftovers); JS syntax checks pass. NOT yet built as an APK or run on a phone.
+- Not done / known issues: imported models, lights and image/video planes are still not saved inside the project (only editable meshes, cameras and animation). Signing key secret still not added (Open action 1; GitHub blocks Claude from secrets). The two MP4 export loops in `app.js` are still duplicated.
+- Next: build the branch APK from CI, test save, close and reopen on the phone, then merge to trunk. Then embed imported models in saved projects.
 
 ## 2026-12-10 - Trunk branch, safe releases and progress log (who: Claude, added by hand)
 - Branch: `anora-fix-animation-render`, then `anora-trunk` created from it.

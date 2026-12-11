@@ -106,7 +106,7 @@ export function renderRiggingPanel(host, api, workspace, context = {}) {
     if (!bones.length) return note(host, 'Create at least one bone in Armature before assigning a controller.');
     let boneId = bones[0].id, shape = 'circle';
     select(host, bones.map(b => [b.id, b.name]), boneId, v => { boneId = v; });
-    select(host, [['cube','Cube'],['circle','Circle / ring'],['sphere','Sphere'],['square','Square'],['diamond','Diamond'],['arrow','Arrow'],['cross','Cross'],['custom-curve','Custom curve']], shape, v => { shape = v; });
+    select(host, [['cube','Cube'],['circle','Circle / ring'],['sphere','Sphere'],['square','Square'],['diamond','Diamond'],['arrow','Arrow'],['cross','Cross']], shape, v => { shape = v; });
     action(host, '＋ Assign controller', () => { api.addController(rig.id, { boneId, shape }); refresh(); });
     for (const controller of rig.controllers.values()) {
       const row = make('div', { style: 'padding:6px;margin:3px 0;border:1px solid var(--line);border-radius:6px;font-size:12px' }, host);

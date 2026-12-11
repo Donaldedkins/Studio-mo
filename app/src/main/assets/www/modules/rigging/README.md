@@ -39,9 +39,11 @@ Each constraint must declare whether it is implemented, its supported axes/space
 Drivers must support named variables, explicit source-property bindings, mathematical expressions, remapping, value limits, enable/mute, readable errors and cycle detection. Use a restricted expression parser; never execute arbitrary JavaScript from a project file.
 
 ## Vehicle wheel relationship
-For rolling without slip, wheel angle is signed travelled distance divided by effective wheel radius:
-`wheelAngleRadians = signedDistanceMetres / wheelRadiusMetres`.
+For rolling without slip, the automatic wheel-roll contribution is signed travelled distance divided by effective wheel radius:
+`wheelRollContributionRadians = (signedDistanceMetres / wheelRadiusMetres) * influence`.
 Distance must be accumulated along the evaluated path, including reverse travel; do not derive it from frame number. Steering geometry should account for inside/outside wheel paths (Ackermann-style) when enabled.
+
+The wheel-roll effect is a separate additive contribution, not a destructive replacement of manually authored wheel rotation. Each wheel driver has an enable/mute switch and an influence value from 0 to 1. Both controls can be keyframed independently: enable is stepped, while influence can interpolate smoothly. This lets an animator set influence to 0 while a car is airborne, restore it on landing, or animate partial/slipping response without interrupting the car body's path animation. The host integration must define how signed path distance is sampled consistently when scrubbing, reversing or changing paths.
 
 ## Integration contract
 The host editor will later provide Three.js, scene/object access, selection, history/undo, animation property bindings, render visibility hooks and UI registration. Integration must be a separate reviewed change. Until then this package is intentionally dormant and cannot be described as a working in-app tab.

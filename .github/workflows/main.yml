@@ -1,6 +1,8 @@
 name: Build Anora 3D APK
 on:
   push:
+  pull_request:
+    branches: ["anora-trunk"]
   workflow_dispatch:
     inputs:
       export_signing_key:

@@ -1,3 +1,6 @@
+import { applyConstraintStack, getConstraintImplementationStatus } from './constraints/evaluator.js';
+import { DependencyGraph } from './core/dependency-graph.js';
+import { compileDriverExpression, evaluateDriver } from './drivers/expression.js';
 /**
  * Anora Rigging module boundary and data-model foundation.
  *
@@ -112,6 +115,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
       id, name: String(name || 'Rig'), profile,
       bones: new Map(), controllers: new Map(), constraints: [], drivers: [],
       metadata: { schemaVersion: RIGGING_MODULE_VERSION },
+      dependencyGraph: new DependencyGraph(),
     };
     state.rigs.set(id, rig);
     state.activeRigId = id;
@@ -224,6 +228,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     if (typeof options.expression !== 'string' || !options.expression.trim()) {
       throw new TypeError('Driver requires a non-empty expression');
     }
+    compileDriverExpression(options.expression); // Validate with the restricted parser before storing.
     const driver = {
       id: makeId('driver'),
       target: { ...options.target },
@@ -314,6 +319,23 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     });
   }
 
+  function evaluateConstraints(rigId, ownerId, transform, resolveTarget) {
+    const rig = requireRig(rigId);
+    const stack = rig.constraints.filter(c => c.ownerId === ownerId);
+    return applyConstraintStack(transform, stack, resolveTarget);
+  }
+
+  function evaluatePropertyDriver(rigId, driverId, variables, frame) {
+    const rig = requireRig(rigId);
+    const driver = rig.drivers.find(d => d.id === driverId && d.type !== 'wheel-roll');
+    if (!driver) throw new Error('Property driver not found');
+    return evaluateDriver(driver, variables, frame);
+  }
+
+  function getDependencyGraph(rigId) {
+    return requireRig(rigId).dependencyGraph;
+  }
+
   function serialize(rigId = state.activeRigId) {
     const rig = requireRig(rigId);
     return {
@@ -330,7 +352,8 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
   return Object.freeze({
     state, createRig, getRig, removeRig, setActiveRig,
     addBone, removeBone, addController, addConstraint, removeConstraint, addDriver,
-    addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver, serialize,
+    addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver,
+    evaluateConstraints, evaluatePropertyDriver, getDependencyGraph, getConstraintImplementationStatus, serialize,
     wheelRotationFromDistance, evaluateWheelRollContribution, sampleDriverChannel,
     get activeRig() { return getRig(); },
     // Deliberately false until evaluators, UI, render exclusion and integration tests land.

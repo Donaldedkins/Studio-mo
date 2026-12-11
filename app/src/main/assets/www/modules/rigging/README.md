@@ -1,6 +1,6 @@
 # Anora Rigging Module
 
-Status: isolated foundation package / not yet integrated into the editor.
+Status: first workspace UI integration connected to the existing Rigging mode. Core data and panels are available; live scene/animation binding is still pending.
 
 ## Purpose
 Provide a separately maintained Rigging workspace for character, mechanical and hybrid rigs. This package is deliberately outside `app.js`; it does not register a visible tab, modify the renderer, alter animation data, or change project serialization until a later integration checkpoint is approved.
@@ -13,6 +13,7 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 - `constraints/evaluator.js`: initial transform constraint evaluators and explicit implementation status.
 - `drivers/expression.js`: restricted arithmetic expression parser and driver evaluation; no JavaScript execution.
 - `ui/workspace.js`: Rigging main-tab identity and subtab navigation model.
+- `ui/panel.js`: first live panel set for Overview, Armature, Controllers, Constraints, Drivers, Skinning and Mechanical.
 - `CHECKLIST.md`: ordered implementation and acceptance gates.
 - Still to build: viewport controller drawing/picking, skinning, IK, path constraints, mechanical joint solvers and the visual panels.
 
@@ -31,7 +32,7 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 ## Current implementation snapshot
 The first evaluator layer currently implements Copy Location, Copy Rotation, Copy Scale, Copy Transforms, Limit Location, Limit Rotation, Limit Scale, Limit Distance and a fixed transform-copy operation. Axis toggles, influence blending, scene-object/bone/controller owners, and constraint stack edits/reordering are supported. Euler rotation blending uses the shortest angular difference. Unsupported catalogue entries are reported as unsupported instead of silently pretending to work.
 
-The driver parser currently supports arithmetic, parentheses, unary signs, exponentiation and an allow-list of math functions. The dependency graph performs topological evaluation, caches clean results, propagates dirty state and reports cycles. The Rigging workspace model defines Constraints as a dedicated subtab. None of these pieces is registered in the live editor yet.
+The driver parser currently supports arithmetic, parentheses, unary signs, exponentiation and an allow-list of math functions. The dependency graph performs topological evaluation, caches clean results, propagates dirty state and reports cycles. The Rigging workspace model defines Constraints as a dedicated subtab. The main Anora Rigging mode now imports this module and renders its subtabs and first authoring panels. Bone/controller/constraint/driver data can be created and edited in the module state.
 
 ## Constraint coverage plan
 The target catalogue is Blender-inspired, not a claim of binary/API compatibility:
@@ -52,7 +53,7 @@ Distance must be accumulated along the evaluated path, including reverse travel;
 The wheel-roll effect is a separate additive contribution, not a destructive replacement of manually authored wheel rotation. Each wheel driver has an enable/mute switch and an influence value from 0 to 1. Both controls can be keyframed independently: enable is stepped, while influence can interpolate smoothly. This lets an animator set influence to 0 while a car is airborne, restore it on landing, or animate partial/slipping response without interrupting the car body's path animation. The host integration must define how signed path distance is sampled consistently when scrubbing, reversing or changing paths.
 
 ## Integration contract
-The host editor will later provide Three.js, scene/object access, selection, history/undo, animation property bindings, render visibility hooks and UI registration. Integration must be a separate reviewed change. Until then this package is intentionally dormant and cannot be described as a working in-app tab.
+The host editor currently supplies scene-object selection, object IDs and the current animation frame to the first Rigging panels. The following host adapters remain to be implemented: apply evaluated constraints/drivers to live Three.js transforms, draw and pick controller overlays, bind armature bones to skinned meshes, add undo/history and project persistence, and exclude overlay geometry from all render/export paths. The panels must continue to label these capabilities as pending until those adapters are tested.
 
 ## Mobile constraints
 Prefer dirty-object evaluation, cached dependency results, bounded controller geometry, no per-frame allocations in hot loops, and graceful degradation on Android 9 / OpenGL ES-class hardware.

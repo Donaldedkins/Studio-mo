@@ -1,3 +1,5 @@
+import { reparentBone, mirrorBones, hierarchyOrder } from './core/armature.js';
+import { createControllerGeometry } from './controllers/geometry.js';
 import { applyConstraintStack, getConstraintImplementationStatus } from './constraints/evaluator.js';
 import { DependencyGraph } from './core/dependency-graph.js';
 import { compileDriverExpression, evaluateDriver } from './drivers/expression.js';
@@ -172,6 +174,24 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     return true;
   }
 
+  function reparentRigBone(rigId, boneId, parentId, connected = false) {
+    const rig = requireRig(rigId);
+    const bone = reparentBone(rig.bones, boneId, parentId, connected);
+    notify('bone-reparented', { rigId: rig.id, boneId, parentId: parentId || null });
+    return bone;
+  }
+
+  function mirrorRigBones(rigId, boneIds, axis = 'x') {
+    const rig = requireRig(rigId);
+    const mirrored = mirrorBones(rig.bones, boneIds, axis);
+    notify('bones-mirrored', { rigId: rig.id, boneIds: mirrored.map(b => b.id), axis });
+    return mirrored;
+  }
+
+  function getBoneHierarchy(rigId) {
+    return hierarchyOrder(requireRig(rigId).bones);
+  }
+
   function addController(rigId, options = {}) {
     const rig = requireRig(rigId);
     if (!rig.bones.has(options.boneId)) throw new Error('Controller must reference an existing bone');
@@ -190,6 +210,15 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     rig.controllers.set(id, controller);
     notify('controller-added', { rigId: rig.id, controllerId: id });
     return controller;
+  }
+
+  function getControllerGeometry(rigId, controllerId) {
+    const rig = requireRig(rigId);
+    const controller = rig.controllers.get(controllerId);
+    if (!controller) throw new Error('Controller not found');
+    return createControllerGeometry(controller.shape, {
+      size: controller.size, offset: controller.offset, points: controller.customCurve,
+    });
   }
 
   function addConstraint(rigId, options = {}) {
@@ -351,7 +380,8 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
 
   return Object.freeze({
     state, createRig, getRig, removeRig, setActiveRig,
-    addBone, removeBone, addController, addConstraint, removeConstraint, addDriver,
+    addBone, removeBone, reparentRigBone, mirrorRigBones, getBoneHierarchy,
+    addController, getControllerGeometry, addConstraint, removeConstraint, addDriver,
     addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver,
     evaluateConstraints, evaluatePropertyDriver, getDependencyGraph, getConstraintImplementationStatus, serialize,
     wheelRotationFromDistance, evaluateWheelRollContribution, sampleDriverChannel,

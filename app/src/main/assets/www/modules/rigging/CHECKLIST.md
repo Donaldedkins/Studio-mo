@@ -62,6 +62,10 @@ Use this as the ordered implementation and release gate. A checked item means it
 ## 7. Mechanical animation acceptance
 - [ ] Car root follows a curve and exposes signed travelled distance.
 - [ ] Wheel rotation uses signed distance / effective radius in radians.
+- [ ] Automatic wheel-roll contribution is additive and does not overwrite manual wheel animation.
+- [ ] Wheel-roll driver has an enable/mute switch and 0–1 influence control.
+- [ ] Enable and influence can be keyframed; enable uses stepped evaluation and influence supports interpolation.
+- [ ] Animator can key influence to zero while airborne and restore it on landing.
 - [ ] Reverse motion reverses wheel rotation; stopping stops accumulation.
 - [ ] Steering controls front-wheel angles.
 - [ ] Optional Ackermann geometry differentiates inner/outer wheel angles.

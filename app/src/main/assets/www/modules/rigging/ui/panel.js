@@ -126,7 +126,8 @@ export function renderRiggingPanel(host, api, workspace, context = {}) {
     let ownerId = selected ? String(selected.id) : (bones[0]?.id || '');
     let targetId = objects.find(o => String(o.id) !== ownerId) ? String(objects.find(o => String(o.id) !== ownerId).id) : '';
     let constraintType = 'copy-location';
-    select(host, [['object','Selected scene object'], ...bones.map(b => [b.id, 'Bone · ' + b.name])], ownerId, v => { ownerId = v; ownerType = bones.some(b => b.id === v) ? 'bone' : 'object'; });
+    const ownerOptions = [...(selected ? [[String(selected.id), 'Selected object · ' + selected.name]] : []), ...bones.map(b => [b.id, 'Bone · ' + b.name])];
+    select(host, ownerOptions, ownerId, v => { ownerId = v; ownerType = bones.some(b => b.id === v) ? 'bone' : 'object'; });
     select(host, IMPLEMENTED_CONSTRAINTS.map(t => [t, labelOf(t)]), constraintType, v => { constraintType = v; });
     select(host, [['','No target'], ...objects.filter(o => String(o.id) !== ownerId).map(o => [String(o.id), o.name])], targetId, v => { targetId = v; });
     action(host, '＋ Add constraint', () => {

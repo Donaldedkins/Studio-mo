@@ -23,6 +23,13 @@ const copyTransform = t => ({
 const axisEnabled = (settings, axis) => settings.axes?.[axis] !== false;
 const blendVector = (current, target, influence, settings) =>
   current.map((v, i) => axisEnabled(settings, ['x', 'y', 'z'][i]) ? v + (target[i] - v) * influence : v);
+const blendRotation = (current, target, influence, settings) => current.map((v, i) => {
+  if (!axisEnabled(settings, ['x', 'y', 'z'][i])) return v;
+  let delta = (target[i] - v) % (Math.PI * 2);
+  if (delta > Math.PI) delta -= Math.PI * 2;
+  if (delta < -Math.PI) delta += Math.PI * 2;
+  return v + delta * influence;
+});
 
 function evaluateOne(current, constraint, target) {
   const settings = constraint.settings || {};
@@ -39,7 +46,7 @@ function evaluateOne(current, constraint, target) {
       out.location = blendVector(out.location, t.location, influence, settings);
     }
     if (constraint.type === 'copy-rotation' || constraint.type === 'copy-transforms' || constraint.type === 'fixed') {
-      out.rotation = blendVector(out.rotation, t.rotation, influence, settings);
+      out.rotation = blendRotation(out.rotation, t.rotation, influence, settings);
     }
     if (constraint.type === 'copy-scale' || constraint.type === 'copy-transforms' || constraint.type === 'fixed') {
       out.scale = blendVector(out.scale, t.scale, influence, settings);
@@ -68,11 +75,18 @@ function evaluateOne(current, constraint, target) {
 
 export function applyConstraintStack(ownerTransform, constraints = [], resolveTarget = () => null) {
   let result = copyTransform(ownerTransform);
+  const diagnostics = [];
   const ordered = constraints.slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   for (const constraint of ordered) {
+    if (constraint.enabled === false || constraint.muted) continue;
+    if (!IMPLEMENTED.has(constraint.type)) {
+      diagnostics.push({ constraintId: constraint.id, status: 'unsupported', type: constraint.type });
+      continue;
+    }
     const target = constraint.targetId ? resolveTarget(constraint.targetId, constraint.subtargetId) : null;
     result = evaluateOne(result, constraint, target);
   }
+  if (diagnostics.length) result.diagnostics = diagnostics;
   return result;
 }
 

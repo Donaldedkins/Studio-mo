@@ -1,0 +1,93 @@
+# Anora Rigging Development Checklist
+
+Use this as the ordered implementation and release gate. A checked item means it has been implemented and tested—not merely designed.
+
+## 0. Compartmentalization and safety
+- [ ] Keep all Rigging source under `app/src/main/assets/www/modules/rigging/`.
+- [ ] Do not edit `app.js`, existing animation files, renderers, project storage, or other modules during isolated module development.
+- [ ] Keep the work on `anora-rigging-module-foundation-2026-12-11`; do not merge into `main`, `anora-trunk`, or the Filament PR without approval.
+- [ ] Add module-level tests and document public interfaces.
+- [ ] Verify the Android build before calling the module ship-ready.
+
+## 1. Module foundation
+- [ ] Define stable rig, bone, controller, constraint and driver IDs.
+- [ ] Support Character, Mechanical and Hybrid rig profiles.
+- [ ] Add create / rename / duplicate / delete rig operations.
+- [ ] Add undo-safe operations and serialization versioning.
+- [ ] Ensure missing or unsupported data fails safely on project load.
+
+## 2. Skeleton and mechanical hierarchy
+- [ ] Create armatures and bones; edit head/tail, roll, parent and connected state.
+- [ ] Mirror bones with consistent left/right naming and orientation.
+- [ ] Separate deform, control and helper bones.
+- [ ] Support rigid-part hierarchies and independent pivots.
+- [ ] Add joint axis, rest pose and local/global transform spaces.
+
+## 3. Controller shapes
+- [ ] Built-in cube, circle/ring, sphere, square, diamond, arrow and cross.
+- [ ] Custom curve controller creation, editing, save/reuse and assignment.
+- [ ] Independent shape size, offset, rotation, color and visibility.
+- [ ] Click/pick controller selects its associated rig control.
+- [ ] Left/right/centre color conventions and selected-state styling.
+- [ ] Controllers remain viewport-only and are excluded from still, sequence, MP4 and Filament exports.
+
+## 4. Skinning and deformation
+- [ ] Bind mesh to armature.
+- [ ] Automatic weights and manual vertex groups.
+- [ ] Weight paint, normalize, smooth, mirror and lock.
+- [ ] Live deformation preview and joint stress tests.
+- [ ] Twist bones, corrective deformation and optional facial controls.
+
+## 5. Constraint engine
+- [ ] Constraint stack: add, remove, reorder, enable/mute and influence.
+- [ ] Target and bone-subtarget assignment; local/world/pose spaces.
+- [ ] Copy Location, Rotation, Scale and Transforms.
+- [ ] Child Of and maintain-offset behaviour.
+- [ ] Limit Location, Rotation, Scale and Distance.
+- [ ] Follow Path, Clamp To, Track To, Damped Track and Locked Track.
+- [ ] Transformation, Action and Shrinkwrap.
+- [ ] Bone IK, Spline IK, Stretch To, Maintain Volume and Armature.
+- [ ] Mechanical Fixed, Hinge, Slider, Gear, Rack-and-Pinion and Spring.
+- [ ] Per-constraint tests for axes, spaces, offsets, influence, mute and invalid targets.
+
+## 6. Driver system
+- [ ] Driver editor with source/target property pickers.
+- [ ] Named variables and safe expression parser (no eval / Function).
+- [ ] Arithmetic, parentheses and documented math functions.
+- [ ] Remapping, clamp/range, mute/enable and useful error messages.
+- [ ] Drivers usable by objects, bones, cameras, lights, materials and animation properties.
+- [ ] Dependency ordering, cycle detection and cached evaluation.
+- [ ] Deterministic results when scrubbing forward, backward or jumping to a frame.
+
+## 7. Mechanical animation acceptance
+- [ ] Car root follows a curve and exposes signed travelled distance.
+- [ ] Wheel rotation uses signed distance / effective radius in radians.
+- [ ] Reverse motion reverses wheel rotation; stopping stops accumulation.
+- [ ] Steering controls front-wheel angles.
+- [ ] Optional Ackermann geometry differentiates inner/outer wheel angles.
+- [ ] Suspension and doors are independently controllable.
+- [ ] Robot arm IK respects joint limits and target/pole controls.
+
+## 8. Animation integration
+- [ ] Rig controls can key independent location, rotation and scale channels.
+- [ ] Existing timeline and graph editor remain unchanged.
+- [ ] Pose save/restore and reset.
+- [ ] Motion paths and scrubbing evaluate drivers and constraints deterministically.
+- [ ] Bake procedural results to ordinary keyframes when requested.
+
+## 9. UI and usability
+- [ ] Dedicated Rigging tab with Character / Mechanical / Hybrid profile selector.
+- [ ] Context-sensitive left tool pad and right properties panel.
+- [ ] Constraint stack and Driver Editor panels.
+- [ ] Controller shape editor and reusable presets.
+- [ ] Clear distinction between deform bones, control bones and helper bones.
+- [ ] Viewport overlays never enter final renders.
+
+## 10. Verification and release
+- [ ] Unit tests for hierarchy, constraints, drivers and dependency cycles.
+- [ ] Regression tests for existing editing, animation, render and project save/load.
+- [ ] Test low-memory scenes and large rigs on target Android hardware.
+- [ ] Verify no controller overlays in every render engine and export format.
+- [ ] Build debug APK and install/test on device.
+- [ ] Record known limitations; do not mark unsupported constraint types as complete.
+- [ ] Obtain approval before integrating this package into the main editor.

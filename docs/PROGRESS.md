@@ -12,6 +12,7 @@ The living record of how far the project is. Read it when you arrive; add an ent
 | Branch | Last change | Contents | In trunk? |
 |---|---|---|---|
 | `anora-trunk` | 2026-12-10 | Build 169 code + release safety | - |
+| `anora-rigging-module-trunk-2026-12-11` | 2026-12-11 | Isolated Rigging module foundation; draft PR only | no |
 | `anora-fix-animation-render` | 2026-12-10 | Build 169 code (trunk was made from it) | yes |
 | `anora-render-engine-isolated-2026-12-06` | 2026-12-07 | Isolated Filament experiment | check |
 | `anora-mp4-render` | 2026-12-05 | MP4 export with safe cancel | check |
@@ -31,6 +32,14 @@ The living record of how far the project is. Read it when you arrive; add an ent
 3. Keep the Filament renderer isolated behind `FilamentSceneBridge`.
 
 ## Log
+
+## 2026-12-11 - Isolated Rigging module foundation (who: ChatGPT)
+- Branch: `anora-rigging-module-trunk-2026-12-11` (from `anora-trunk`); draft PR is pending review and has not been merged.
+- Changed: added `modules/rigging/` with the Rigging workspace manifest and subtab model (Overview, Armature, Controllers, Constraints, Drivers, Skinning, Mechanical); armature hierarchy validation/reparenting/mirroring; viewport-only controller wire geometry; initial transform constraint evaluators; restricted arithmetic driver parser; dependency graph with caching and cycle detection; checklist and module documentation. Added `tests/rigging.test.mjs` and wired it into CI; nested module JavaScript files are now syntax-checked recursively.
+- Why: establish Rigging as an independent workspace module, with Constraints as a subtab, without changing the live editor or render/animation systems.
+- Tested: pending the new CI run. Existing branch tests and syntax checks ran, but the prior scope gate failed because this progress entry was not yet present. Android APK build has not completed; SDK setup still needs the separate legacy-tools correction.
+- Not done / known issues: module is not registered in the live mode selector; controller geometry is not yet drawn/pickable in the viewport; IK, path constraints, mechanical joint solvers, skinning, UI panels and live scene/animation bindings are not implemented. No APK or device test for Rigging.
+- Next: run the module tests and syntax checks, fix failures, then continue with constraint/driver UI and host integration only after the module foundation passes review.
 
 ## 2026-12-11 - Modern UI themes and Filament upgrade (who: Claude)
 - Branch: `anora-modern-ui-filament` (from `anora-storage-and-modules`, so it also carries the storage/modules work).

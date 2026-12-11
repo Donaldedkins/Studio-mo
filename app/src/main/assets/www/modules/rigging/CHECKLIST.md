@@ -94,4 +94,4 @@ Use this as the ordered implementation and release gate. A checked item means it
 - [ ] Verify no controller overlays in every render engine and export format.
 - [ ] Build debug APK and install/test on device.
 - [ ] Record known limitations; do not mark unsupported constraint types as complete.
-- [ ] Obtain approval before integrating this package into the main editor.
+- [ ] Obtain approval before merging this package into `anora-trunk` and publishing a release.

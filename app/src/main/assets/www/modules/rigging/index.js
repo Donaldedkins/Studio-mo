@@ -82,7 +82,7 @@ export function sampleDriverChannel(keys, frame, fallback, interpolation = 'line
   for (let i = 0; i < sorted.length - 1; i++) {
     const a = sorted[i], b = sorted[i + 1];
     if (frame < a.frame || frame > b.frame) continue;
-    if (interpolation === 'step' || b.frame === a.frame) return a.value;
+    if (interpolation === 'step' || a.interpolation === 'step' || b.interpolation === 'step' || b.frame === a.frame) return a.value;
     const t = (frame - a.frame) / (b.frame - a.frame);
     return a.value + (b.value - a.value) * t;
   }

@@ -52,7 +52,7 @@ export function compileDriverExpression(source) {
         do { args.push(expression(0)); if (peek().type !== ',') break; take(','); } while (true);
       }
       take(')');
-      if (!Object.hasOwn(FUNCTIONS, name)) throw new SyntaxError('Unsupported driver function: ' + name);
+      if (!Object.prototype.hasOwnProperty.call(FUNCTIONS, name)) throw new SyntaxError('Unsupported driver function: ' + name);
       return { type: 'call', name, args };
     }
     throw new SyntaxError('Expected a number, variable or parenthesized expression');
@@ -76,8 +76,8 @@ export function compileDriverExpression(source) {
 function run(node, variables) {
   if (node.type === 'literal') return node.value;
   if (node.type === 'variable') {
-    if (Object.hasOwn(variables, node.name)) return Number(variables[node.name]);
-    if (Object.hasOwn(CONSTANTS, node.name)) return CONSTANTS[node.name];
+    if (Object.prototype.hasOwnProperty.call(variables, node.name)) return Number(variables[node.name]);
+    if (Object.prototype.hasOwnProperty.call(CONSTANTS, node.name)) return CONSTANTS[node.name];
     throw new ReferenceError('Unknown driver variable: ' + node.name);
   }
   if (node.type === 'unary') {
@@ -112,7 +112,7 @@ export function evaluateDriverExpression(compiledOrSource, variables = {}) {
 }
 
 export function evaluateDriver(driver, variables = {}, frame = 0) {
-  if (!driver || driver.enabled === false || driver.muted) return null;
+  if (!driver || driver.muted) return null;
   const enabled = sampleKeys(driver.enabledKeys, frame, driver.enabled !== false, true);
   if (!enabled) return null;
   const influence = Math.max(0, Math.min(1, sampleKeys(driver.influenceKeys, frame, driver.influence ?? 1, false)));

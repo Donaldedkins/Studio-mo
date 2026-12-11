@@ -84,3 +84,16 @@ test('public Rigging API creates mechanical rigs, controllers and animated wheel
   assert.equal(api.evaluateWheelRollDriver(rig.id, wheel.id, 2, 1), 4);
   assert.equal(api.readyForEditorIntegration, false);
 });
+
+test('constraint stacks can target scene objects and be edited or reordered', () => {
+  const api = createRiggingModule();
+  const rig = api.createRig('Vehicle', RigProfile.MECHANICAL);
+  const first = api.addConstraint(rig.id, { type: 'copy-location', ownerId: 'car-body', targetId: 'path-root' });
+  const second = api.addConstraint(rig.id, { type: 'limit-rotation', ownerId: 'car-body', settings: { max: [0, 0, 1] } });
+  assert.equal(first.ownerType, 'object');
+  api.updateConstraint(rig.id, first.id, { enabled: false, influence: 0.25, order: 1 });
+  assert.equal(first.enabled, false);
+  assert.equal(first.influence, 0.25);
+  assert.equal(first.order, 1);
+  assert.equal(second.order, 0);
+});

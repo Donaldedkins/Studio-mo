@@ -61,6 +61,31 @@ export function wheelRotationFromDistance(signedDistance, wheelRadius) {
   return signedDistance / wheelRadius;
 }
 
+/** Evaluate the automatic wheel-roll contribution without replacing manual wheel animation. */
+export function evaluateWheelRollContribution(signedDistance, wheelRadius, { enabled = true, influence = 1 } = {}) {
+  if (!enabled) return 0;
+  if (!Number.isFinite(influence)) throw new TypeError('Driver influence must be finite');
+  return wheelRotationFromDistance(signedDistance, wheelRadius) * clamp(influence, 0, 1);
+}
+
+/** Sample sorted or unsorted animation keys deterministically; enabled channels use stepped values. */
+export function sampleDriverChannel(keys, frame, fallback, interpolation = 'linear') {
+  if (!Number.isFinite(frame)) throw new TypeError('Frame must be finite');
+  if (!Array.isArray(keys) || keys.length === 0) return fallback;
+  const sorted = keys.slice().sort((a, b) => a.frame - b.frame);
+  if (frame <= sorted[0].frame) return sorted[0].value;
+  const last = sorted[sorted.length - 1];
+  if (frame >= last.frame) return last.value;
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const a = sorted[i], b = sorted[i + 1];
+    if (frame < a.frame || frame > b.frame) continue;
+    if (interpolation === 'step' || b.frame === a.frame) return a.value;
+    const t = (frame - a.frame) / (b.frame - a.frame);
+    return a.value + (b.value - a.value) * t;
+  }
+  return fallback;
+}
+
 /**
  * Create a module-owned rig data container. Host services are injected later at integration.
  * The returned API only changes module-owned data and emits events through onChange.
@@ -206,11 +231,87 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
       expression: options.expression,
       enabled: options.enabled !== false,
       muted: !!options.muted,
+      influence: clamp(Number.isFinite(options.influence) ? options.influence : 1, 0, 1),
+      influenceKeys: [],
+      enabledKeys: [],
       clamp: options.clamp ? { min: options.clamp.min, max: options.clamp.max } : null,
     };
     rig.drivers.push(driver);
     notify('driver-added', { rigId: rig.id, driverId: driver.id });
     return driver;
+  }
+
+  function addWheelRollDriver(rigId, options = {}) {
+    const rig = requireRig(rigId);
+    if (!options.target || typeof options.target.property !== 'string') {
+      throw new TypeError('Wheel driver requires a target object/property binding');
+    }
+    const radius = options.wheelRadius;
+    if (!Number.isFinite(radius) || radius <= 0) throw new RangeError('Wheel radius must be greater than zero');
+    const driver = {
+      id: makeId('wheel-driver'),
+      type: 'wheel-roll',
+      target: { ...options.target },
+      source: options.source ? { ...options.source } : null,
+      wheelRadius: radius,
+      enabled: options.enabled !== false,
+      muted: false,
+      influence: clamp(Number.isFinite(options.influence) ? options.influence : 1, 0, 1),
+      enabledKeys: [],
+      influenceKeys: [],
+      expression: 'signedDistance / wheelRadius',
+    };
+    rig.drivers.push(driver);
+    notify('wheel-driver-added', { rigId: rig.id, driverId: driver.id });
+    return driver;
+  }
+
+  function setDriverControl(rigId, driverId, property, value) {
+    const rig = requireRig(rigId);
+    const driver = rig.drivers.find(d => d.id === driverId);
+    if (!driver) throw new Error('Driver not found');
+    if (property === 'enabled') driver.enabled = !!value;
+    else if (property === 'influence') {
+      if (!Number.isFinite(value)) throw new TypeError('Influence must be finite');
+      driver.influence = clamp(value, 0, 1);
+    } else throw new TypeError('Only enabled and influence are animatable driver controls');
+    notify('driver-control-changed', { rigId: rig.id, driverId, property, value: driver[property] });
+    return driver;
+  }
+
+  function keyframeDriverControl(rigId, driverId, property, frame, value, interpolation) {
+    const rig = requireRig(rigId);
+    const driver = rig.drivers.find(d => d.id === driverId);
+    if (!driver) throw new Error('Driver not found');
+    if (!Number.isFinite(frame)) throw new TypeError('Frame must be finite');
+    if (property === 'enabled') {
+      value = !!value;
+      interpolation = 'step';
+    } else if (property === 'influence') {
+      if (!Number.isFinite(value)) throw new TypeError('Influence must be finite');
+      value = clamp(value, 0, 1);
+      interpolation = interpolation === 'step' ? 'step' : 'linear';
+    } else throw new TypeError('Only enabled and influence can be keyed');
+    const keys = property === 'enabled' ? driver.enabledKeys : driver.influenceKeys;
+    const existing = keys.findIndex(k => k.frame === frame);
+    const key = { frame, value, interpolation };
+    if (existing >= 0) keys[existing] = key;
+    else keys.push(key);
+    keys.sort((a, b) => a.frame - b.frame);
+    notify('driver-control-keyed', { rigId: rig.id, driverId, property, frame, value });
+    return key;
+  }
+
+  function evaluateWheelRollDriver(rigId, driverId, signedDistance, frame) {
+    const rig = requireRig(rigId);
+    const driver = rig.drivers.find(d => d.id === driverId && d.type === 'wheel-roll');
+    if (!driver) throw new Error('Wheel-roll driver not found');
+    const enabled = !!sampleDriverChannel(driver.enabledKeys, frame, driver.enabled, 'step');
+    const influence = clamp(sampleDriverChannel(driver.influenceKeys, frame, driver.influence, 'linear'), 0, 1);
+    return evaluateWheelRollContribution(signedDistance, driver.wheelRadius, {
+      enabled: enabled && !driver.muted,
+      influence,
+    });
   }
 
   function serialize(rigId = state.activeRigId) {
@@ -228,8 +329,9 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
 
   return Object.freeze({
     state, createRig, getRig, removeRig, setActiveRig,
-    addBone, removeBone, addController, addConstraint, removeConstraint, addDriver, serialize,
-    wheelRotationFromDistance,
+    addBone, removeBone, addController, addConstraint, removeConstraint, addDriver,
+    addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver, serialize,
+    wheelRotationFromDistance, evaluateWheelRollContribution, sampleDriverChannel,
     get activeRig() { return getRig(); },
     // Deliberately false until evaluators, UI, render exclusion and integration tests land.
     get readyForEditorIntegration() { return false; },

@@ -224,11 +224,13 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
   function addConstraint(rigId, options = {}) {
     const rig = requireRig(rigId);
     if (!allConstraintTypes.has(options.type)) throw new TypeError('Unknown constraint type: ' + options.type);
-    if (!options.ownerId || (!rig.bones.has(options.ownerId) && !rig.controllers.has(options.ownerId))) {
-      throw new Error('Constraint owner must be a bone or controller in this rig');
+    if (typeof options.ownerId !== 'string' || !options.ownerId) {
+      throw new Error('Constraint owner requires a scene-object, bone or controller ID');
     }
+    const ownerType = options.ownerType || (rig.bones.has(options.ownerId) ? 'bone' : rig.controllers.has(options.ownerId) ? 'controller' : 'object');
+    if (!['object', 'bone', 'controller'].includes(ownerType)) throw new TypeError('Unsupported constraint owner type');
     const constraint = {
-      id: makeId('constraint'), type: options.type, ownerId: options.ownerId,
+      id: makeId('constraint'), type: options.type, ownerId: options.ownerId, ownerType,
       targetId: options.targetId || null, subtargetId: options.subtargetId || null,
       influence: clamp(Number.isFinite(options.influence) ? options.influence : 1, 0, 1),
       enabled: options.enabled !== false, muted: !!options.muted,
@@ -247,6 +249,31 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     rig.constraints.forEach((c, i) => c.order = i);
     notify('constraint-removed', { rigId: rig.id, constraintId });
     return true;
+  }
+
+  function updateConstraint(rigId, constraintId, patch = {}) {
+    const rig = requireRig(rigId);
+    const constraint = rig.constraints.find(c => c.id === constraintId);
+    if (!constraint) throw new Error('Constraint not found');
+    if (patch.influence !== undefined) {
+      if (!Number.isFinite(patch.influence)) throw new TypeError('Constraint influence must be finite');
+      constraint.influence = clamp(patch.influence, 0, 1);
+    }
+    if (patch.enabled !== undefined) constraint.enabled = !!patch.enabled;
+    if (patch.muted !== undefined) constraint.muted = !!patch.muted;
+    if (patch.targetId !== undefined) constraint.targetId = patch.targetId || null;
+    if (patch.subtargetId !== undefined) constraint.subtargetId = patch.subtargetId || null;
+    if (patch.settings !== undefined) constraint.settings = { ...patch.settings };
+    if (patch.order !== undefined) {
+      if (!Number.isInteger(patch.order)) throw new TypeError('Constraint order must be an integer');
+      const oldIndex = rig.constraints.indexOf(constraint);
+      rig.constraints.splice(oldIndex, 1);
+      const nextIndex = clamp(patch.order, 0, rig.constraints.length);
+      rig.constraints.splice(nextIndex, 0, constraint);
+      rig.constraints.forEach((item, index) => item.order = index);
+    }
+    notify('constraint-updated', { rigId: rig.id, constraintId });
+    return constraint;
   }
 
   function addDriver(rigId, options = {}) {
@@ -381,7 +408,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
   return Object.freeze({
     state, createRig, getRig, removeRig, setActiveRig,
     addBone, removeBone, reparentRigBone, mirrorRigBones, getBoneHierarchy,
-    addController, getControllerGeometry, addConstraint, removeConstraint, addDriver,
+    addController, getControllerGeometry, addConstraint, updateConstraint, removeConstraint, addDriver,
     addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver,
     evaluateConstraints, evaluatePropertyDriver, getDependencyGraph, getConstraintImplementationStatus, serialize,
     wheelRotationFromDistance, evaluateWheelRollContribution, sampleDriverChannel,

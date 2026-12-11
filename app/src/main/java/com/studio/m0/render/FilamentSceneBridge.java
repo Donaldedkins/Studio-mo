@@ -21,6 +21,7 @@ public final class FilamentSceneBridge {
     private volatile String lastError = "";
     private volatile int captureWidth;
     private volatile int captureHeight;
+    private volatile boolean useSurfaceView = true;
 
     public FilamentSceneBridge(Activity activity, FrameLayout host) {
         this.activity = activity;
@@ -39,13 +40,13 @@ public final class FilamentSceneBridge {
         final java.util.concurrent.atomic.AtomicReference<RuntimeException> failure =
                 new java.util.concurrent.atomic.AtomicReference<>();
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            renderer = new FilamentRenderer(activity, host);
+            renderer = new FilamentRenderer(activity, host, useSurfaceView);
             return renderer;
         }
         CountDownLatch ready = new CountDownLatch(1);
         activity.runOnUiThread(() -> {
             try {
-                if (renderer == null) renderer = new FilamentRenderer(activity, host);
+                if (renderer == null) renderer = new FilamentRenderer(activity, host, useSurfaceView);
                 created.set(renderer);
             } catch (RuntimeException | LinkageError error) {
                 failure.set(new IllegalStateException("Filament GPU initialization failed: " +
@@ -107,10 +108,12 @@ public final class FilamentSceneBridge {
         }
         target.getSurfaceView().post(() -> {
             try {
-                target.loadGlb(bytes);
+                target.loadGlb(bytes, complete::countDown, message -> {
+                    failure.set(new IllegalStateException(message));
+                    complete.countDown();
+                });
             } catch (RuntimeException error) {
                 failure.set(error);
-            } finally {
                 complete.countDown();
             }
         });
@@ -127,6 +130,72 @@ public final class FilamentSceneBridge {
 
     @JavascriptInterface
     public String getLastError() { return lastError; }
+
+    /** "surface" (fast, default) or "texture" (compatibility). Only used when the renderer is first created. */
+    @JavascriptInterface
+    public void setSurfaceKind(String kind) { if (renderer == null) useSurfaceView = !"texture".equals(kind); }
+
+    @JavascriptInterface
+    public void setQuality(String level, boolean ambientOcclusion, double aoIntensity) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setQuality(level, ambientOcclusion, aoIntensity));
+    }
+
+    @JavascriptInterface
+    public void setEnvironment(String name, double yawDegrees, boolean showBackground) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setEnvironment(name, yawDegrees, showBackground));
+    }
+
+    @JavascriptInterface
+    public void setBackground(double r, double g, double b) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setBackground(r, g, b));
+    }
+
+    /** One line describing what the native renderer is doing, for the performance overlay. */
+    @JavascriptInterface
+    public String getInfo() {
+        FilamentRenderer target = renderer;
+        return target == null ? "Filament not started" : target.describe();
+    }
+
+    /**
+     * Live node transforms: a JSON array of [name, [16 numbers]] pairs (column-major local matrices).
+     * Returns how many nodes were found, so the page can fall back to a scene refresh if none matched.
+     */
+    @JavascriptInterface
+    public int setTransforms(String json) {
+        final FilamentRenderer target = renderer;
+        if (target == null || json == null) return 0;
+        final String[] names;
+        final float[][] matrices;
+        try {
+            org.json.JSONArray list = new org.json.JSONArray(json);
+            names = new String[list.length()];
+            matrices = new float[list.length()][16];
+            for (int i = 0; i < names.length; i++) {
+                org.json.JSONArray entry = list.getJSONArray(i);
+                names[i] = entry.getString(0);
+                org.json.JSONArray m = entry.getJSONArray(1);
+                for (int k = 0; k < 16; k++) matrices[i][k] = (float) m.getDouble(k);
+            }
+        } catch (org.json.JSONException error) {
+            return 0;
+        }
+        final AtomicReference<Integer> applied = new AtomicReference<>(0);
+        final CountDownLatch done = new CountDownLatch(1);
+        target.getSurfaceView().post(() -> {
+            try { applied.set(target.setNodeTransforms(names, matrices)); } finally { done.countDown(); }
+        });
+        try {
+            if (!done.await(250, TimeUnit.MILLISECONDS)) return -1;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return 0;
+        }
+        return applied.get();
+    }
 
     @JavascriptInterface
     public void setCamera(double ex, double ey, double ez, double tx, double ty, double tz,

@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-11): modern UI and Filament upgrade
+Requested by the owner on 2026-12-10/11 ("a new upgrade build with a more modern UI with smooth UI animations", Filament as smooth as the glTF viewer). New prefix allowed: `app/src/main/java/com/studio/m0/render/` (new `IblBuilder.java`). Also edited from the allowlist: `FilamentRenderer.java`, `FilamentSceneBridge.java`, `app.js`, the workflow (new tests), the checker. New modules: `modules/filament-live.js`, `modules/ui-theme.js`. Nothing in `mesh.js`, `editor.js`, the manifest or resources changed. Branch builds and tests only; releases still come from `anora-trunk` after approval.
+
 ## Current task (2026-12-10): robust storage and first modules
 Approved by the owner on 2026-12-10 ("do all of them"). New files under these prefixes may be added and changed without further approval; the checker allows them by prefix:
 - `app/src/main/assets/www/modules/` (new web modules; first ones: `storage.js`, `frames.js`)

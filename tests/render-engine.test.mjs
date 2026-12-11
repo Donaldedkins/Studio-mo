@@ -17,7 +17,7 @@ test('viewport selector exposes only the real Original and Filament backends', (
 
 test('Filament scene transfer is bounded and native GLB loading is explicit', () => {
   assert.match(bridge, /MAX_SCENE_BYTES = 16 \* 1024 \* 1024/);
-  assert.match(bridge, /target\.loadGlb\(bytes\)/);
+  assert.match(bridge, /target\.loadGlb\(bytes,/);
   assert.match(nativeRenderer, /assetLoader\.createAsset\(data\)/);
   assert.match(nativeRenderer, /scene\.addEntities\(asset\.getEntities\(\)\)/);
 });
@@ -72,7 +72,8 @@ test('Android app startup does not eagerly initialize the optional native GPU re
 test('Filament snapshot export wraps cloned scene roots in a valid Three.js Scene', () => {
   assert.match(app, /import \{ clone as cloneSkeleton \} from 'three\/addons\/utils\/SkeletonUtils\.js'/);
   assert.match(app, /const snapshot = new THREE\.Scene\(\)/);
-  assert.match(app, /snapshot\.add\(cloneSkeleton\(root\)\)/);
+  assert.match(app, /cloneSkeleton\(root\)/);
+  assert.match(app, /snapshot\.add\(copy\)/);
   assert.match(app, /parseAsync\(snapshot,/);
   assert.doesNotMatch(app, /parseAsync\(roots,/);
   assert.match(app, /16 MB mobile transfer limit/);
@@ -93,9 +94,9 @@ test('Filament JNI libraries initialize in dependency order before engine constr
 });
 
 test('Filament camera inputs and frame capture are guarded against invalid surface state', () => {
-  assert.match(nativeRenderer, /double safeNear = Math\.max\(0\.001, near\)/);
-  assert.match(nativeRenderer, /double safeFar = Math\.max\(safeNear \+ 0\.01, far\)/);
-  assert.match(nativeRenderer, /Math\.min\(179\.0, fov\)/);
+  assert.match(nativeRenderer, /near = Math\.max\(0\.001, nearPlane\)/);
+  assert.match(nativeRenderer, /far = Math\.max\(near \+ 0\.01, farPlane\)/);
+  assert.match(nativeRenderer, /Math\.min\(179\.0, fovDeg\)/);
   assert.match(nativeRenderer, /!uiHelper\.isReadyToRender\(\)/);
 });
 
@@ -112,4 +113,29 @@ test('Filament scene snapshots apply current Anora lighting controls first', () 
   const settingsCall = app.indexOf('applySettings();', syncStart);
   const rootsSnapshot = app.indexOf('const roots = [ground,', syncStart);
   assert.ok(syncStart >= 0 && settingsCall > syncStart && settingsCall < rootsSnapshot);
+});
+
+
+test('Filament follows the editor live instead of freezing on a snapshot', () => {
+  assert.match(app, /filamentLiveTick\(performance\.now\(\)\)/);
+  assert.match(app, /AndroidFilament\.setTransforms\(JSON\.stringify\(changes\)\)/);
+  assert.match(bridge, /public int setTransforms\(String json\)/);
+  assert.match(nativeRenderer, /asset\.getFirstEntityByName/);
+  assert.match(nativeRenderer, /tm\.setTransform\(instance, matrices\[i\]\)/);
+});
+
+test('Filament uses real HDRI lighting, SurfaceView and async loading like the glTF viewer', () => {
+  assert.match(nativeRenderer, /new SurfaceView\(activity\)/);
+  assert.match(nativeRenderer, /\.reflections\(texture\)/);
+  assert.match(nativeRenderer, /\.irradiance\(3, ibl\.sh\)/);
+  assert.match(nativeRenderer, /resourceLoader\.asyncBeginLoad\(created\)/);
+  assert.match(nativeRenderer, /resourceLoader\.asyncUpdateLoad\(\)/);
+  assert.match(nativeRenderer, /setMultiSampleAntiAliasingOptions/);
+  assert.match(app, /AndroidFilament\.setEnvironment\(env\.name, env\.rotation/);
+});
+
+test('light changes no longer rebuild the Filament IndirectLight', () => {
+  const body = nativeRenderer.slice(nativeRenderer.indexOf('public void setLighting'), nativeRenderer.indexOf('private void installFlatAmbient'));
+  assert.doesNotMatch(body, /new IndirectLight\.Builder/);
+  assert.match(body, /ambient\.setIntensity\(iblIntensity\)/);
 });

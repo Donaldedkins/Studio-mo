@@ -20,6 +20,7 @@ const allowed = new Set([
 const allowedPrefixes = [
   'app/src/main/assets/www/modules/',
   'app/src/main/java/com/studio/m0/storage/',
+  'app/src/main/java/com/studio/m0/render/',
   'tests/',
 ];
 const isAllowed = path => allowed.has(path) || allowedPrefixes.some(prefix => path.startsWith(prefix));

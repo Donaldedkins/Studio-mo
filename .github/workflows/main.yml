@@ -59,6 +59,17 @@ jobs:
         run: node --experimental-default-type=module --test tests/render-engine.test.mjs
       - name: Run storage and frame-helper tests
         run: node --experimental-default-type=module --test tests/storage.test.mjs tests/frames.test.mjs
+      - name: Run Filament live-sync and UI theme tests
+        run: node --experimental-default-type=module --test tests/filament-live.test.mjs tests/ui-theme.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check the HDRI lighting maths on a plain JVM
+        run: |
+          mkdir -p /tmp/iblcheck
+          javac -d /tmp/iblcheck app/src/main/java/com/studio/m0/render/IblBuilder.java tests/java/IblBuilderCheck.java
+          java -cp /tmp/iblcheck IblBuilderCheck app/src/main/assets/www/hdri
       - name: Check Android WebView module syntax
         run: |
           node --experimental-default-type=module --check app/src/main/assets/www/app.js

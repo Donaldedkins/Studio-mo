@@ -19,6 +19,8 @@ import * as M from './mesh.js';
 import { createEditor } from './editor.js';
 import { createProjectStore } from './modules/storage.js';
 import { bytesToBase64, flipRows, rgbaToBottomUpBase64 } from './modules/frames.js';
+import { liveName, changedTransforms, sceneSignature, createQuietTimer } from './modules/filament-live.js';
+import './modules/ui-theme.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
 const $ = id => document.getElementById(id);
@@ -945,7 +947,7 @@ function applySettings() {
   sun.shadow.radius = light.soft;
 }
 function renderFrame() {
-  if (renderEngineState.selected === 'filament') { syncCameraObject(); syncFilamentCamera(); return; }
+  if (renderEngineState.selected === 'filament') { syncCameraObject(); syncFilamentCamera(); filamentLiveTick(performance.now()); return; }
   syncCameraObject();
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
@@ -975,7 +977,22 @@ async function syncFilamentScene() {
   // GLTFExporter accepts a Scene/Object3D, not an array. Clone into an isolated
   // snapshot so exporting never reparents or temporarily removes live editor objects.
   const snapshot = new THREE.Scene();
-  for (const root of roots) snapshot.add(cloneSkeleton(root));
+  // Each object becomes a named top-level node in world space, so it can be moved live afterwards.
+  // Objects parented to other objects are exported as their own node, not duplicated inside the parent.
+  for (const o of objects) o.root.userData.__liveRoot = true;
+  scene.updateMatrixWorld(true);
+  for (const root of roots) {
+    const copy = cloneSkeleton(root);
+    const stray = [];
+    copy.traverse(n => { if (n !== copy && n.userData?.__liveRoot) stray.push(n); });
+    for (const n of stray) n.removeFromParent();
+    root.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
+    const owner = objects.find(o => o.root === root);
+    copy.name = owner ? liveName(owner.id) : 'anora_ground';
+    delete copy.userData.__liveRoot;
+    snapshot.add(copy);
+  }
+  for (const o of objects) delete o.root.userData.__liveRoot;
   const glb = await new GLTFExporter().parseAsync(snapshot, {
     binary: true, animations: objects.flatMap(o => o.clips || [])
   });
@@ -996,6 +1013,50 @@ async function syncFilamentScene() {
     const detail = typeof AndroidFilament.getLastError === 'function' ? AndroidFilament.getLastError() : '';
     throw new Error(detail || 'Filament could not load the scene snapshot.');
   }
+  live.cache.clear();
+  live.signature = filamentSignature();
+  live.lookupFailures = 0;
+}
+// ---- live link: transforms stream every frame; edits trigger a quiet-period refresh ----
+const live = { cache: new Map(), signature: '', lookupFailures: 0, refreshing: false, quiet: createQuietTimer(350),
+  nextCheck: 0, envKey: '', lightKey: '', opts: { ao: false, aoIntensity: 1 } };
+const liveRoots = () => objects.filter(o => o.kind !== 'camera' && o.root).map(o => ({ id: o.id, visible: o.root.visible, object: o.root }));
+function filamentSignature() {
+  const mixers = objects.some(o => o.mixer) ? ':t' + Math.round(time.t * time.fps) : '';
+  return sceneSignature(liveRoots(), mixers);
+}
+function pushFilamentEnvironment(force) {
+  if (!window.AndroidFilament) return;
+  const key = [env.name, env.rotation, env.show, env.intensity, prefs.quality, live.opts.ao, live.opts.aoIntensity].join('|');
+  if (!force && key === live.envKey) return;
+  live.envKey = key;
+  if (env.name && env.name !== 'custom') AndroidFilament.setEnvironment(env.name, env.rotation, !!env.show);
+  AndroidFilament.setBackground(greyBg.r, greyBg.g, greyBg.b);
+  AndroidFilament.setQuality(prefs.quality || 'balanced', !!live.opts.ao, Number(live.opts.aoIntensity) || 1);
+}
+function filamentLiveTick(now) {
+  if (!window.AndroidFilament || live.refreshing) return;
+  scene.updateMatrixWorld(true);
+  const entries = [];
+  for (const o of objects) if (o.kind !== 'camera' && o.root?.visible) entries.push({ name: liveName(o.id), elements: o.root.matrixWorld.elements });
+  const changes = changedTransforms(entries, live.cache);
+  if (changes.length) {
+    const applied = AndroidFilament.setTransforms(JSON.stringify(changes));
+    if (applied === 0) { if (++live.lookupFailures >= 3) live.quiet.poke(now); }
+    else live.lookupFailures = 0;
+  }
+  if (now >= live.nextCheck) {
+    live.nextCheck = now + 250;
+    if (filamentSignature() !== live.signature) live.quiet.poke(now);
+    const d = sun.position.clone().normalize().negate();
+    const lightKey = [d.x, d.y, d.z, sun.intensity, env.intensity, renderer.toneMappingExposure, sun.color.getHex()].map(v => typeof v === 'number' ? v.toFixed(4) : v).join('|');
+    if (lightKey !== live.lightKey) { live.lightKey = lightKey; applySettings(); syncFilamentLight(); }
+    pushFilamentEnvironment(false);
+  }
+  if (live.quiet.ready(now)) {
+    live.refreshing = true;
+    syncFilamentScene().catch(e => say('Filament refresh failed: ' + e.message)).finally(() => { live.refreshing = false; });
+  }
 }
 function syncFilamentLight() {
   if (!window.AndroidFilament) return;
@@ -1012,10 +1073,14 @@ async function setRenderEngine(engine) {
   if (engine === 'filament') {
     try {
       say('Preparing scene for Google Filament…');
+      let surfaceKind = 'surface';
+      try { surfaceKind = localStorage.getItem('anora.filamentSurface') || 'surface'; } catch {}
+      if (typeof AndroidFilament?.setSurfaceKind === 'function') AndroidFilament.setSurfaceKind(surfaceKind);
       await syncFilamentScene();
       filamentViewportBounds();
       syncFilamentLight();
       AndroidFilament.setVisible(true);
+      pushFilamentEnvironment(true);
       renderer.domElement.style.opacity = '0';
       document.documentElement.classList.add('filament-active');
       document.body.classList.add('filament-active');
@@ -1673,7 +1738,11 @@ const pages = {
     note('Active engine: ' + (renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original'));
     button('Choose viewport render engine',showRenderEnginePad);
     if (renderEngineState.selected === 'filament') {
-      note('Filament shows a snapshot of the scene. Refresh after edits; live animation playback is not connected, but exports snapshot every frame.');
+      note('Filament follows the editor live: moving, animating, lights, camera and HDRI update as you work. Material and mesh edits refresh the scene a moment after you stop.');
+      toggle('Ambient occlusion',live.opts,'ao',()=>pushFilamentEnvironment(true));
+      if (live.opts.ao) slider('AO strength',live.opts,'aoIntensity',0,2,0.1,()=>pushFilamentEnvironment(true));
+      note('Surface mode (applies after restarting the app)');
+      panel.append(choose([['surface','Fast · SurfaceView'],['texture','Compatible · TextureView']],(()=>{try{return localStorage.getItem('anora.filamentSurface')||'surface'}catch{return 'surface'}})(),v=>{try{localStorage.setItem('anora.filamentSurface',v)}catch{}}));
       button('Refresh Filament scene',()=>syncFilamentScene().then(syncFilamentLight).catch(e=>say('Filament refresh failed: '+e.message)));
     }
     title('Active render camera');const list=cameraObjects();
@@ -1961,6 +2030,7 @@ function stats(now) {
   $('stats').style.display = prefs.diagnostics ? 'block' : 'none';
   $('stats').textContent = `${fps} fps · ${Math.round(tris)} triangles${heap}${power} · `;
   $('stats').append(Object.assign(document.createElement('span'), { textContent: word, style: 'color:' + colour }));
+  if (renderEngineState.selected === 'filament' && window.AndroidFilament?.getInfo) $('stats').append(document.createTextNode(' · Filament ' + AndroidFilament.getInfo()));
 }
 
 // ---------- start ----------

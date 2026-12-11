@@ -3,7 +3,7 @@
 Status: first workspace UI integration connected to the existing Rigging mode. Core data and panels are available; live scene/animation binding is still pending.
 
 ## Purpose
-Provide a separately maintained Rigging workspace for character, mechanical and hybrid rigs. This package is deliberately outside `app.js`; it does not register a visible tab, modify the renderer, alter animation data, or change project serialization until a later integration checkpoint is approved.
+Provide a separately maintained Rigging workspace for character, mechanical and hybrid rigs. Core logic stays under `modules/rigging/`; `app.js` contains only the import and Rigging page registration. The module does not modify the renderer, existing animation data or project serialization.
 
 ## Module boundaries
 - `index.js`: public module contract, rig data operations and engine entry points.
@@ -15,7 +15,7 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 - `ui/workspace.js`: Rigging main-tab identity and subtab navigation model.
 - `ui/panel.js`: first live panel set for Overview, Armature, Controllers, Constraints, Drivers, Skinning and Mechanical.
 - `CHECKLIST.md`: ordered implementation and acceptance gates.
-- Still to build: viewport controller drawing/picking, skinning, IK, path constraints, mechanical joint solvers and the visual panels.
+- Still to build: viewport controller drawing/picking, skinning, IK, path constraints, mechanical joint solvers and live scene/animation adapters.
 
 ## Rig modes
 1. Character: deform bones, control bones, helper bones, skinning, IK/FK and pose controls.

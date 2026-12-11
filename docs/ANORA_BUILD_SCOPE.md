@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-11): isolated Rigging module foundation
+Approved by the owner in the 2026-12-11 conversation. New files are limited to `app/src/main/assets/www/modules/rigging/` and `tests/rigging.test.mjs`. The workflow adds the Rigging behaviour test and recursively syntax-checks JavaScript files under `modules/`. `docs/PROGRESS.md` records the work as required by the push gate. No changes to `app.js`, `index.html`, renderers, animation timeline, project storage, Android manifest, resources, signing or releases. Work remains on `anora-rigging-module-trunk-2026-12-11`; do not merge until the owner approves after tests and device verification.
+
 ## Current task (2026-12-11): modern UI and Filament upgrade
 Requested by the owner on 2026-12-10/11 ("a new upgrade build with a more modern UI with smooth UI animations", Filament as smooth as the glTF viewer). New prefix allowed: `app/src/main/java/com/studio/m0/render/` (new `IblBuilder.java`). Also edited from the allowlist: `FilamentRenderer.java`, `FilamentSceneBridge.java`, `app.js`, the workflow (new tests), the checker. New modules: `modules/filament-live.js`, `modules/ui-theme.js`. Nothing in `mesh.js`, `editor.js`, the manifest or resources changed. Branch builds and tests only; releases still come from `anora-trunk` after approval.
 

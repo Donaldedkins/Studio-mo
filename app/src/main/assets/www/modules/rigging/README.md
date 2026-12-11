@@ -7,7 +7,9 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 
 ## Module boundaries
 - `index.js`: public module contract, rig data operations and engine entry points.
+- `core/armature.js`: bone hierarchy validation, reparenting and mirroring.
 - `core/dependency-graph.js`: deterministic dependency ordering, dirty propagation, caching and cycle detection.
+- `controllers/geometry.js`: reusable local wire paths for built-in and custom viewport control shapes.
 - `constraints/evaluator.js`: initial transform constraint evaluators and explicit implementation status.
 - `drivers/expression.js`: restricted arithmetic expression parser and driver evaluation; no JavaScript execution.
 - `ui/workspace.js`: Rigging main-tab identity and subtab navigation model.
@@ -27,7 +29,7 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 - Animation integration through the existing independent location/rotation/scale channels; do not replace or rewrite the current timeline.
 
 ## Current implementation snapshot
-The first evaluator layer currently implements Copy Location, Copy Rotation, Copy Scale, Copy Transforms, Limit Location, Limit Rotation, Limit Scale, Limit Distance and a fixed transform-copy operation. Axis toggles and influence blending are supported. Euler rotation blending uses the shortest angular difference. Unsupported catalogue entries are reported as unsupported instead of silently pretending to work.
+The first evaluator layer currently implements Copy Location, Copy Rotation, Copy Scale, Copy Transforms, Limit Location, Limit Rotation, Limit Scale, Limit Distance and a fixed transform-copy operation. Axis toggles, influence blending, scene-object/bone/controller owners, and constraint stack edits/reordering are supported. Euler rotation blending uses the shortest angular difference. Unsupported catalogue entries are reported as unsupported instead of silently pretending to work.
 
 The driver parser currently supports arithmetic, parentheses, unary signs, exponentiation and an allow-list of math functions. The dependency graph performs topological evaluation, caches clean results, propagates dirty state and reports cycles. The Rigging workspace model defines Constraints as a dedicated subtab. None of these pieces is registered in the live editor yet.
 

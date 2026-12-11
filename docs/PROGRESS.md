@@ -12,7 +12,7 @@ The living record of how far the project is. Read it when you arrive; add an ent
 | Branch | Last change | Contents | In trunk? |
 |---|---|---|---|
 | `anora-trunk` | 2026-12-10 | Build 169 code + release safety | - |
-| `anora-rigging-module-trunk-2026-12-11` | 2026-12-11 | Isolated Rigging module foundation; draft PR only | no |
+| `anora-rigging-module-trunk-2026-12-11` | 2026-12-11 | Rigging module + first live workspace panels; draft PR #4 | no |
 | `anora-fix-animation-render` | 2026-12-10 | Build 169 code (trunk was made from it) | yes |
 | `anora-render-engine-isolated-2026-12-06` | 2026-12-07 | Isolated Filament experiment | check |
 | `anora-mp4-render` | 2026-12-05 | MP4 export with safe cancel | check |
@@ -32,6 +32,14 @@ The living record of how far the project is. Read it when you arrive; add an ent
 3. Keep the Filament renderer isolated behind `FilamentSceneBridge`.
 
 ## Log
+
+## 2026-12-11 - Rigging workspace UI integration (who: ChatGPT)
+- Branch: `anora-rigging-module-trunk-2026-12-11`; draft PR #4 remains open and unmerged.
+- Changed: connected the existing Rigging mode in `app.js` to the isolated module; added live Overview, Armature, Controllers, Constraints, Drivers, Skinning and Mechanical subpanels; wired rig/bone/controller/constraint/driver authoring and wheel-driver enable/influence keyframe controls to the module API. Updated scope policy, checklist and module documentation. No renderer, timeline, storage, manifest, signing or release changes.
+- Why: owner approved integration after the isolated module foundation passed its initial test/build gate.
+- Tested: integration CI run pending. The preceding module foundation run passed 8 Rigging tests and built a debug APK; this new UI wiring has not yet been tested by CI or on device.
+- Not done / known issues: constraints and wheel drivers are currently authored/stored in the Rigging module but are not yet evaluated onto live Three.js object/bone transforms or the existing animation curves. Controller wire geometry is generated but not drawn/pickable in the viewport. Skinning, IK, path constraints, mechanical joint solvers, undo and project persistence are pending.
+- Next: run full PR CI and Android build; inspect the APK on the target device; then implement the scene/animation adapters as separate reviewed steps.
 
 ## 2026-12-11 - Isolated Rigging module foundation (who: ChatGPT)
 - Branch: `anora-rigging-module-trunk-2026-12-11` (from `anora-trunk`); draft PR is pending review and has not been merged.

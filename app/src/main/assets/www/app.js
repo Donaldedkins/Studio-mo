@@ -994,7 +994,11 @@ async function syncFilamentScene() {
   }
   for (const o of objects) delete o.root.userData.__liveRoot;
   const glb = await new GLTFExporter().parseAsync(snapshot, {
-    binary: true, animations: objects.flatMap(o => o.clips || [])
+    binary: true,
+    maxTextureSize: 1024,
+    // Current bone/object poses are part of the cloned snapshot. Animation clips
+    // are intentionally omitted to keep mobile Filament transfers compact.
+    animations: []
   });
   const bytes = new Uint8Array(glb);
   if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('Scene snapshot exceeds the 16 MB mobile transfer limit.');

@@ -25,10 +25,26 @@ export function changedTransforms(entries, cache) {
 
 const num = v => (typeof v === 'number' ? Math.round(v * 1e5) / 1e5 : v);
 
+const vectorSignature = v => v
+  ? [num(v.x), num(v.y), num(v.z), num(v.w)].filter(x => x !== undefined).join(',')
+  : '';
+
+/** Texture state that can change Filament output without changing the material object itself. */
+const textureSignature = t => {
+  if (!t) return '';
+  return [
+    t.id, t.version, t.source?.version, t.image?.version, t.image?.data?.version,
+    t.mapping, t.channel, t.wrapS, t.wrapT,
+    vectorSignature(t.repeat), vectorSignature(t.offset), vectorSignature(t.center),
+    num(t.rotation), t.matrixAutoUpdate ? 1 : 0, t.colorSpace, t.flipY ? 1 : 0,
+  ].join(',');
+};
+
 /**
- * A cheap fingerprint of everything Filament needs a fresh snapshot for: which objects are in the
- * scene, their geometry versions and the main material properties. Transforms are NOT included
- * (they stream live), so moving or animating an object never triggers a re-export.
+ * A cheap fingerprint of everything Filament needs a fresh snapshot for: scene membership,
+ * geometry/vertex attributes, material values, texture pixels and texture sampling state.
+ * Transforms are NOT included (they stream live), so moving or animating an object never
+ * triggers a re-export.
  * roots: [{ id, visible, object }] where object is a three.js Object3D (or anything with traverse()).
  */
 export function sceneSignature(roots, extra = '') {
@@ -37,14 +53,28 @@ export function sceneSignature(roots, extra = '') {
     parts.push('#' + id + (visible ? '+' : '-'));
     object.traverse(node => {
       if (!node.isMesh) return;
-      const g = node.geometry, p = g?.attributes?.position;
-      parts.push(`g${g?.id ?? ''}:${p?.version ?? ''}:${p?.count ?? ''}:${g?.index?.version ?? ''}`);
+      const g = node.geometry;
+      const p = g?.attributes?.position;
+      const n = g?.attributes?.normal;
+      const index = g?.index;
+      parts.push([
+        'g', g?.id, p?.version, p?.count, index?.version, index?.count,
+        n?.version, n?.count, g?.attributes?.uv?.version, g?.attributes?.uv?.count,
+      ].join(':'));
       const materials = Array.isArray(node.material) ? node.material : [node.material];
       for (const m of materials) {
         if (!m) continue;
-        parts.push(['m', m.id, m.version, m.color?.getHex?.(), m.emissive?.getHex?.(), num(m.roughness), num(m.metalness),
-          num(m.opacity), num(m.emissiveIntensity), m.transparent ? 1 : 0, m.side, m.map?.id, m.normalMap?.id,
-          m.roughnessMap?.id, m.metalnessMap?.id, m.emissiveMap?.id, m.aoMap?.id].join(':'));
+        parts.push([
+          'm', m.id, m.version, m.color?.getHex?.(), m.emissive?.getHex?.(),
+          num(m.roughness), num(m.metalness), num(m.opacity), num(m.emissiveIntensity),
+          m.transparent ? 1 : 0, m.side, m.wireframe ? 1 : 0,
+          vectorSignature(m.normalScale), vectorSignature(m.normalMap?.repeat),
+          textureSignature(m.map), textureSignature(m.normalMap),
+          textureSignature(m.roughnessMap), textureSignature(m.metalnessMap),
+          textureSignature(m.emissiveMap), textureSignature(m.aoMap),
+          textureSignature(m.alphaMap), textureSignature(m.bumpMap),
+          textureSignature(m.displacementMap), textureSignature(m.envMap),
+        ].join(':'));
       }
     });
   }

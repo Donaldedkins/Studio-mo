@@ -23,6 +23,13 @@ public final class FilamentSceneBridge {
     private volatile int captureHeight;
     private volatile boolean useSurfaceView = true;
 
+    // Keep environment controls even when Filament has not been initialized yet.
+    private volatile String envName = null;
+    private volatile double envYaw = 0;
+    private volatile boolean envBg = false;
+    private volatile double lightAzOffset = 0;
+    private static final double DEFAULT_LIGHT_AZ = -50;
+
     public FilamentSceneBridge(Activity activity, FrameLayout host) {
         this.activity = activity;
         this.host = host;
@@ -141,10 +148,22 @@ public final class FilamentSceneBridge {
         if (target != null) target.getSurfaceView().post(() -> target.setQuality(level, ambientOcclusion, aoIntensity));
     }
 
+    private void applyEnvironment(FilamentRenderer target) {
+        if (target == null || envName == null) return;
+        double yaw = envYaw + lightAzOffset;
+        yaw = ((yaw + 180) % 360 + 360) % 360 - 180;
+        final double y = yaw;
+        final String n = envName;
+        final boolean bg = envBg;
+        target.getSurfaceView().post(() -> target.setEnvironment(n, y, bg));
+    }
+
     @JavascriptInterface
     public void setEnvironment(String name, double yawDegrees, boolean showBackground) {
-        FilamentRenderer target = renderer;
-        if (target != null) target.getSurfaceView().post(() -> target.setEnvironment(name, yawDegrees, showBackground));
+        envName = name;
+        envYaw = yawDegrees;
+        envBg = showBackground;
+        applyEnvironment(renderer);
     }
 
     @JavascriptInterface
@@ -216,8 +235,16 @@ public final class FilamentSceneBridge {
     public void setLighting(double dx, double dy, double dz, double r, double g, double b,
                             double power, double ambientPower, double exposure) {
         FilamentRenderer target = renderer;
-        if (target != null) target.getSurfaceView().post(
+        if (target == null) return;
+        target.getSurfaceView().post(
                 () -> target.setLighting(dx, dy, dz, r, g, b, power, ambientPower, exposure));
+        if (Math.abs(dx) + Math.abs(dz) > 1e-6) {
+            double az = Math.toDegrees(Math.atan2(-dx, -dz));
+            if (Math.abs(az - DEFAULT_LIGHT_AZ - lightAzOffset) > 0.05) {
+                lightAzOffset = az - DEFAULT_LIGHT_AZ;
+                applyEnvironment(target);
+            }
+        }
     }
 
     @JavascriptInterface

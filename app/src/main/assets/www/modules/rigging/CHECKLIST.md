@@ -5,7 +5,7 @@ Use this as the ordered implementation and release gate. A checked item means it
 ## 0. Compartmentalization and safety
 - [ ] Keep all Rigging source under `app/src/main/assets/www/modules/rigging/`.
 - [ ] Do not edit `app.js`, existing animation files, renderers, project storage, or other modules during isolated module development.
-- [ ] Keep the work on `anora-rigging-module-foundation-2026-12-11`; do not merge into `main`, `anora-trunk`, or the Filament PR without approval.
+- [ ] Keep the work on `anora-rigging-module-trunk-2026-12-11`; do not merge into `main`, `anora-trunk`, or the Filament PR without approval.
 - [ ] Add module-level tests and document public interfaces.
 - [ ] Verify the Android build before calling the module ship-ready.
 

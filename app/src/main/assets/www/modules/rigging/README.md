@@ -6,14 +6,13 @@ Status: isolated foundation package / not yet integrated into the editor.
 Provide a separately maintained Rigging workspace for character, mechanical and hybrid rigs. This package is deliberately outside `app.js`; it does not register a visible tab, modify the renderer, alter animation data, or change project serialization until a later integration checkpoint is approved.
 
 ## Module boundaries
-- `index.js`: public module contract and lifecycle.
-- Future `core/`: armature, bone hierarchy, object relationships and dependency evaluation.
-- Future `constraints/`: object and bone constraint evaluators.
-- Future `drivers/`: safe expression parser, variables, property bindings and driver graph.
-- Future `controllers/`: viewport-only controller shape creation, picking and display.
-- Future `skinning/`: bind, vertex groups, weight editing and deformation.
-- Future `ui/`: Rigging tab panels and context-sensitive controls.
-- `CHECKLIST.md`: implementation and acceptance gates.
+- `index.js`: public module contract, rig data operations and engine entry points.
+- `core/dependency-graph.js`: deterministic dependency ordering, dirty propagation, caching and cycle detection.
+- `constraints/evaluator.js`: initial transform constraint evaluators and explicit implementation status.
+- `drivers/expression.js`: restricted arithmetic expression parser and driver evaluation; no JavaScript execution.
+- `ui/workspace.js`: Rigging main-tab identity and subtab navigation model.
+- `CHECKLIST.md`: ordered implementation and acceptance gates.
+- Still to build: viewport controller drawing/picking, skinning, IK, path constraints, mechanical joint solvers and the visual panels.
 
 ## Rig modes
 1. Character: deform bones, control bones, helper bones, skinning, IK/FK and pose controls.
@@ -26,6 +25,11 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 - Dependency graph with deterministic topological evaluation, dirty propagation, cycle detection and cached results.
 - Controller shapes independent of deform bones and excluded from every render/export path.
 - Animation integration through the existing independent location/rotation/scale channels; do not replace or rewrite the current timeline.
+
+## Current implementation snapshot
+The first evaluator layer currently implements Copy Location, Copy Rotation, Copy Scale, Copy Transforms, Limit Location, Limit Rotation, Limit Scale, Limit Distance and a fixed transform-copy operation. Axis toggles and influence blending are supported. Euler rotation blending uses the shortest angular difference. Unsupported catalogue entries are reported as unsupported instead of silently pretending to work.
+
+The driver parser currently supports arithmetic, parentheses, unary signs, exponentiation and an allow-list of math functions. The dependency graph performs topological evaluation, caches clean results, propagates dirty state and reports cycles. The Rigging workspace model defines Constraints as a dedicated subtab. None of these pieces is registered in the live editor yet.
 
 ## Constraint coverage plan
 The target catalogue is Blender-inspired, not a claim of binary/API compatibility:

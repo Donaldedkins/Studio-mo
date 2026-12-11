@@ -150,7 +150,12 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         assetLoader = new AssetLoader(engine, materialProvider, EntityManager.get());
         resourceLoader = new ResourceLoader(engine);
         sunEntity = EntityManager.get().create();
+        LightManager.ShadowOptions shadows = new LightManager.ShadowOptions();
+        shadows.mapSize = 1024;
+        shadows.shadowCascades = 1;
+        shadows.shadowFar = 60f;
         new LightManager.Builder(LightManager.Type.DIRECTIONAL)
+                .shadowOptions(shadows)
                 .color(1.0f, 0.96f, 0.85f)
                 .intensity(2.0f)
                 .direction(0.5f, -0.7f, -0.5f)
@@ -217,13 +222,6 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         occ.enabled = ao;
         occ.intensity = (float) Math.max(0.0, aoIntensity);
         filamentView.setAmbientOcclusionOptions(occ);
-        LightManager lights = engine.getLightManager();
-        int sun = lights.getInstance(sunEntity);
-        LightManager.ShadowOptions shadows = new LightManager.ShadowOptions();
-        shadows.mapSize = high ? 2048 : battery ? 512 : 1024;
-        shadows.shadowCascades = 1;
-        shadows.shadowFar = 60f;
-        lights.setShadowOptions(sun, shadows);
     }
 
     public void setBackground(double r, double g, double b) {

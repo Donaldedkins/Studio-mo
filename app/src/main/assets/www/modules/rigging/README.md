@@ -1,0 +1,50 @@
+# Anora Rigging Module
+
+Status: isolated foundation package / not yet integrated into the editor.
+
+## Purpose
+Provide a separately maintained Rigging workspace for character, mechanical and hybrid rigs. This package is deliberately outside `app.js`; it does not register a visible tab, modify the renderer, alter animation data, or change project serialization until a later integration checkpoint is approved.
+
+## Module boundaries
+- `index.js`: public module contract and lifecycle.
+- Future `core/`: armature, bone hierarchy, object relationships and dependency evaluation.
+- Future `constraints/`: object and bone constraint evaluators.
+- Future `drivers/`: safe expression parser, variables, property bindings and driver graph.
+- Future `controllers/`: viewport-only controller shape creation, picking and display.
+- Future `skinning/`: bind, vertex groups, weight editing and deformation.
+- Future `ui/`: Rigging tab panels and context-sensitive controls.
+- `CHECKLIST.md`: implementation and acceptance gates.
+
+## Rig modes
+1. Character: deform bones, control bones, helper bones, skinning, IK/FK and pose controls.
+2. Mechanical: rigid-part hierarchy, hinges, sliders, fixed joints, gears, rack-and-pinion and wheel/suspension relationships.
+3. Hybrid: combines rigid-part motion and mesh deformation.
+
+## Required shared systems
+- Constraint stack with target, subtarget, influence, enabled/muted state and stable ordering.
+- Drivers available to objects, bones, cameras, lights, materials and animation properties—not restricted to this tab.
+- Dependency graph with deterministic topological evaluation, dirty propagation, cycle detection and cached results.
+- Controller shapes independent of deform bones and excluded from every render/export path.
+- Animation integration through the existing independent location/rotation/scale channels; do not replace or rewrite the current timeline.
+
+## Constraint coverage plan
+The target catalogue is Blender-inspired, not a claim of binary/API compatibility:
+- Object: Copy Location, Copy Rotation, Copy Scale, Copy Transforms, Child Of, Limit Location, Limit Rotation, Limit Scale, Limit Distance, Follow Path, Clamp To, Track To, Damped Track, Locked Track, Transformation, Action and Shrinkwrap.
+- Bone: IK, Spline IK, Stretch To, Maintain Volume, Armature, Copy Location/Rotation/Scale/Transforms, Child Of, Limit Rotation/Location, Transformation and tracking constraints.
+- Mechanical: Fixed, Hinge, Slider, Gear, Rack-and-Pinion, Spring and distance relationships.
+
+Each constraint must declare whether it is implemented, its supported axes/spaces, failure cases and test coverage. Do not expose a menu item as functional until its evaluator and tests exist.
+
+## Driver behaviour
+Drivers must support named variables, explicit source-property bindings, mathematical expressions, remapping, value limits, enable/mute, readable errors and cycle detection. Use a restricted expression parser; never execute arbitrary JavaScript from a project file.
+
+## Vehicle wheel relationship
+For rolling without slip, wheel angle is signed travelled distance divided by effective wheel radius:
+`wheelAngleRadians = signedDistanceMetres / wheelRadiusMetres`.
+Distance must be accumulated along the evaluated path, including reverse travel; do not derive it from frame number. Steering geometry should account for inside/outside wheel paths (Ackermann-style) when enabled.
+
+## Integration contract
+The host editor will later provide Three.js, scene/object access, selection, history/undo, animation property bindings, render visibility hooks and UI registration. Integration must be a separate reviewed change. Until then this package is intentionally dormant and cannot be described as a working in-app tab.
+
+## Mobile constraints
+Prefer dirty-object evaluation, cached dependency results, bounded controller geometry, no per-frame allocations in hot loops, and graceful degradation on Android 9 / OpenGL ES-class hardware.

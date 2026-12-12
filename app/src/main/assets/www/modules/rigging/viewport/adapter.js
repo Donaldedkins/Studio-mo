@@ -162,6 +162,32 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   }
   return changed;
  }
+\n
+ function solveIK(rootBoneId,midBoneId,target,pole=[0,0,1]){
+  const rig=getRig(),api=getRiggingModule?.();
+  if(!rig||!api)throw new Error('Create a rig before solving IK');
+  const upper=rig.bones.get(rootBoneId),lower=rig.bones.get(midBoneId);
+  if(!upper||!lower||lower.parentId!==upper.id)throw new Error('Choose two directly connected parent/child bones');
+  const a=transformedBone(upper,rig),b=transformedBone(lower,rig);
+  const solved=api.solveTwoBoneIK(arr(a.head),arr(a.tail),arr(b.tail),target,pole);
+  const apply=(bone,head,tail)=>{
+   let controller=[...rig.controllers.values()].find(item=>item.boneId===bone.id);
+   if(!controller)controller=api.addController(rig.id,{boneId:bone.id,shape:'circle'});
+   bone.restHead=bone.restHead||bone.head.slice();bone.restTail=bone.restTail||bone.tail.slice();
+   const restHead=vec(THREE,bone.restHead),restDir=vec(THREE,bone.restTail).sub(restHead);
+   const posedHead=vec(THREE,head),posedDir=vec(THREE,tail).sub(posedHead);
+   const q=new THREE.Quaternion().setFromUnitVectors(restDir.normalize(),posedDir.normalize());
+   const euler=new THREE.Euler().setFromQuaternion(q,'XYZ');
+   controller.offset=arr(posedHead.sub(restHead));
+   controller.rotation=[euler.x,euler.y,euler.z];
+   controller.baseOffset=controller.baseOffset||[0,0,0];
+   controller.baseRotation=controller.baseRotation||[0,0,0];
+  };
+  apply(upper,arr(a.head),solved.joint);
+  apply(lower,solved.joint,solved.end);
+  sync();updateSkinning();
+  return solved;
+ }
 \n function attachPivot(){
   if(gizmo.object===pivot)gizmo.detach();
   if(!selected||!selectedKind)return;
@@ -220,7 +246,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   draw();updateSkinning();
  });
  return Object.freeze({
-  setOwner,sync,pick,selectBone,selectController,bindMeshes,updateSkinning,
+  setOwner,sync,pick,selectBone,selectController,bindMeshes,updateSkinning,solveIK,
   getSelectedBone:()=>selectedKind==='bone'?getRig()?.bones.get(selected)||null:null,
   getSelectedController:()=>selectedKind==='controller'?getRig()?.controllers.get(selected)||null:null,
   getSelectedType:()=>selectedKind,

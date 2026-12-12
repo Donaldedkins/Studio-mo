@@ -198,8 +198,9 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
    const euler=new THREE.Euler().setFromQuaternion(q,'XYZ');
    controller.offset=arr(posedHead.sub(restHead));
    controller.rotation=[euler.x,euler.y,euler.z];
-   controller.baseOffset=controller.baseOffset||[0,0,0];
-   controller.baseRotation=controller.baseRotation||[0,0,0];
+   controller.baseOffset=controller.offset.slice();
+   controller.baseRotation=controller.rotation.slice();
+   controller.baseSize=controller.size;
   };
   apply(upper,arr(a.head),solved.joint);
   apply(lower,solved.joint,solved.end);
@@ -264,6 +265,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
    c.offset=arr(pivot.position.clone().sub(base));
    c.rotation=[pivot.rotation.x,pivot.rotation.y,pivot.rotation.z];
    c.size=Math.max(.02,pivot.scale.x);
+   c.baseOffset=c.offset.slice();c.baseRotation=c.rotation.slice();c.baseSize=c.size;
    const dir=vec(THREE,b.restTail).sub(base);
    rotateEuler(THREE,dir,c.rotation);
    b.head=arr(base.clone().add(vec(THREE,c.offset)));

@@ -24,6 +24,7 @@ import './modules/ui-theme.js';
 import { createRiggingModule } from './modules/rigging/index.js';
 import { createRiggingWorkspaceState } from './modules/rigging/ui/workspace.js';
 import { renderRiggingPanel } from './modules/rigging/ui/panel.js';
+import { createRigViewportAdapter } from './modules/rigging/viewport/adapter.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
 const $ = id => document.getElementById(id);
@@ -287,6 +288,7 @@ function select(o) {
   styleCameraGizmos();
   gizmo.detach();
   if (o) gizmo.attach(o.root);
+  if (rigViewport) rigViewport.setOwner(o);
   ui();
 }
 function remove(o) {
@@ -468,6 +470,10 @@ let down = null, emptyTap = 0;
 renderer.domElement.addEventListener('pointerdown', e => down = e.isPrimary ? [e.clientX, e.clientY, gizmo.axis] : null);
 renderer.domElement.addEventListener('pointerup', e => {
   if (!down || down[2] || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+  if (state.tab === 'Rigging' && rigViewport && state.selected) {
+    const boneHit = rigViewport.pick(e.clientX, e.clientY);
+    if (boneHit && rigViewport.selectBone(boneHit.boneId)) { ui(); say('Selected bone: ' + boneHit.boneId); return; }
+  }
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
   const hit = ray.intersectObjects(objects.filter(o => o.root.visible).map(o => o.root), true)[0];
@@ -1694,6 +1700,7 @@ const basePages = {
 };
 const riggingModule = createRiggingModule();
 const riggingWorkspace = createRiggingWorkspaceState();
+const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig, onChange: () => rigViewport.sync() });
 
 const pages = {
   'Material': basePages.Material,
@@ -1718,9 +1725,12 @@ const pages = {
     note('Use Edit / Modelling for the available polygon selection, extrusion, inset, bevel, loop cut and subdivision tools.');
   },
   'Rigging': function() {
+    rigViewport.sync();
     renderRiggingPanel(panel, riggingModule, riggingWorkspace, {
       objects,
       selected: state.selected,
+      selectedBone: rigViewport.getSelectedBone(),
+      bindToSelectedObject: () => { if (!state.selected) return say('Select a character or mesh first'); rigViewport.setOwner(state.selected); say('Armature attached to ' + state.selected.name); },
       frame: Math.round(time.t * time.fps),
       onChange: () => ui(),
     });

@@ -398,6 +398,12 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     return new Map([...binding.weights].map(([id, values]) => [id, new Float32Array(values)]));
   }
 
+  function getSkinBinding(rigId, meshId) {
+    const binding = requireRig(rigId).skinBindings.get(meshId);
+    if (!binding) return null;
+    return { meshId: binding.meshId, vertexCount: binding.vertexCount, positions: binding.positions.slice() };
+  }
+
   function addDriver(rigId, options = {}) {
     const rig = requireRig(rigId);
     if (!options.target || typeof options.target.property !== 'string') {
@@ -534,7 +540,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     addController, getControllerGeometry, keyframeController, evaluateRigAnimation, generateBasicCharacterRig,
     addConstraint, updateConstraint, removeConstraint, addDriver,
     addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver,
-    bindMeshWeights, paintMeshWeights, normalizeMeshWeights, getMeshWeights, solveTwoBoneIK,
+    bindMeshWeights, paintMeshWeights, normalizeMeshWeights, getMeshWeights, getSkinBinding, solveTwoBoneIK,
     evaluateConstraints, evaluatePropertyDriver, getDependencyGraph, getConstraintImplementationStatus, serialize,
     wheelRotationFromDistance, evaluateWheelRollContribution, sampleDriverChannel,
     get activeRig() { return getRig(); },

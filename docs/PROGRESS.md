@@ -1,3 +1,11 @@
+## 2026-12-12 - Live weighted skinning continuation (who: ChatGPT)
+- Branch: `anora-rigging-completion-2026-12-12`, created from the December 12 Claude-side rigging source commit; original branch and source commit remain unchanged.
+- Changed: connected the existing automatic normalized vertex weights to live Three.js mesh geometry; added weighted bone-matrix blending in owner-local space; connected controller animation evaluation and direct controller dragging to deformation updates; added Bind/Rebind actions and a 150,000-vertex per-mesh mobile safety ceiling; exposed defensive skin-binding snapshots.
+- Tests added: defensive binding snapshot and weighted linear-blend deformation math, alongside the existing rigging suite.
+- Not done: IK-to-pose application, imported armature import/retargeting, weight-paint UI, rig/project persistence and full undo/redo integration remain incomplete. Device performance and touch testing remain mandatory. This CPU deformation path is a functional first integration, not a claim of production-grade GPU skinning.
+- Validation: GitHub Actions branch build/test pending; no APK is claimed ready until CI succeeds and the artifact is checked.
+- Next: verify CI, fix failures, then implement pose/IK and persistence without touching Claude's branch.
+
 ## 2026-12-12 - Functional rig controls and basic character generator (who: ChatGPT)
 - Branch: `anora-rigging-module-trunk-2026-12-11`; isolated from `anora-trunk`, no merge or release.
 - Changed: replaced the cylindrical/spherical bone placeholder with solid octahedral bone geometry; added viewport drawing and picking for separate controller widgets; added controller TRS, a basic humanoid skeleton-and-controller generator, and per-controller location/rotation/scale keyframes evaluated from the existing playback/scrub time. Added behaviour tests for generated rigs and controller animation.

@@ -1,3 +1,10 @@
+## 2026-12-12 - Rig control selection, undo and stable pose values (who: ChatGPT)
+- Viewport taps now select controller widgets independently from octahedral bones.
+- Bone/controller TRS drag commits are recorded in Anora's existing undo/redo stack.
+- Controller drag and one-shot IK pose updates now refresh base TRS values, preventing unkeyed poses from snapping back on the next timeline evaluation.
+- Generated rigs record their owning scene object so rig overlays can return to the correct mesh after project restore.
+- Remaining: continuous IK targets/IK-FK, imported armature retargeting, weight-paint UI, undo for all rig authoring operations, and Android device verification.
+
 ## 2026-12-12 - Rig control selection and drag undo (who: ChatGPT)
 - Fixed viewport picking so controller widgets are actually selectable separately from bones.
 - Added undo/redo snapshots for bone and controller TRS drags using Anora's existing history stack. Undo restores the armature overlay and recomputes weighted mesh deformation.

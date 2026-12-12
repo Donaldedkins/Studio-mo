@@ -19,6 +19,8 @@ import * as M from './mesh.js';
 import { createEditor } from './editor.js';
 import { createProjectStore } from './modules/storage.js';
 import { bytesToBase64, flipRows, rgbaToBottomUpBase64 } from './modules/frames.js';
+import { createMonitor } from './modules/monitor-ui.js';
+import { resolveRange, outputTime } from './modules/render-range.js';
 import { liveName, objectSignature } from './modules/filament-live.js';
 import { createFilamentLink, textureCapFor } from './modules/filament-link.js';
 import './modules/ui-theme.js';
@@ -156,7 +158,7 @@ const cam = { focal: 35, iso: 100, shutter: 60, f: 2.8, dof: false, focus: 5 };
 const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
 const prefs = Object.assign({quality:'balanced', shadows:true, resolution:'0.8', diagnostics:true, remember:true}, (()=>{try{return JSON.parse(localStorage.getItem('anora.v04.preferences')||'{}')}catch{return {}}})());
 const time = { t: 0, fps: 24, frames: 120, playing: false };
-const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, shadowCatcher: false };
+const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, shadowCatcher: false, range: { from: null, to: null } };
 // Always start on the known-good renderer. Native Filament requires an explicit in-session selection.
 const renderEngineState = { selected: 'original' };
 
@@ -1245,22 +1247,28 @@ async function exportFilamentImage(catcher) {
   } catch(error) { say('Filament image export failed: '+error.message); }
   finally { syncFilamentCamera();showHelpers();busy=false; }
 }
+const sequenceLabel = (range, count) => count < range.frames
+  ? `frames ${range.from}–${range.from + count - 1} (the ZIP limit is 240 frames; you asked for up to ${range.to})`
+  : `frames ${range.from}–${range.to} (${count} images)`;
+const videoLabel = (range, count, fps) => `frames ${range.from}–${range.to} as ${count} video frames, ${(count / fps).toFixed(1)} s at ${fps} FPS`
+  + (count >= 1800 ? ' (cut off at the 1,800-frame limit)' : '');
 async function exportFilamentSequence() {
-  const count=Math.min(time.frames,240);
-  if(await ask(`Render ${count} frames at 1280×720 using Google Filament?`,['Render','Cancel'])!=='Render')return;
+  const range=resolveRange(renderConfig.range,time.frames),count=Math.min(range.frames,240);
+  if(await ask(`Render ${sequenceLabel(range,count)} at 1280×720 using Google Filament?`,['Render','Cancel'])!=='Render')return;
   setPlaying(false);busy=true;hideHelpers();
   const files={},old=time.t;
   try {
     for(let i=0;i<count;i++){
-      setTime(i/time.fps);
+      setTime((range.from+i)/time.fps);
       const canvas=await captureFilamentCanvas(1280,720);
-      files['frame_'+String(i).padStart(4,'0')+'.png']=new Uint8Array(await (await canvasBlob(canvas)).arrayBuffer());
+      monitor.progress(i+1,count);
+      files['frame_'+String(range.from+i).padStart(4,'0')+'.png']=new Uint8Array(await (await canvasBlob(canvas)).arrayBuffer());
       say('Filament rendering '+(i+1)+' / '+count);
       await new Promise(resolve=>setTimeout(resolve,0));
     }
     await saveBlob(new Blob([zipSync(files,{level:0})],{type:'application/zip'}),'frames.zip');
   } catch(error) { say('Filament sequence export failed: '+error.message); }
-  finally { setTime(old);syncFilamentCamera();showHelpers();busy=false; }
+  finally { setTime(old);syncFilamentCamera();showHelpers();busy=false;monitor.progress(); }
 }
 async function exportFilamentMp4() {
   if(!window.AndroidSaver||typeof AndroidSaver.startVideo!=='function')return say('MP4 export requires the Anora Android video encoder.');
@@ -1268,9 +1276,9 @@ async function exportFilamentMp4() {
   if(renderConfig.motionBlur)return say('Filament motion-blur MP4 is not yet supported. Disable Motion blur to render with Filament.');
   const [width,height]=renderConfig.size.split('x').map(Number);
   const fps=Math.max(1,Math.min(60,Number(renderConfig.fps)||30));
-  const count=exportFrameCount(time.frames,time.fps,fps);
+  const range=resolveRange(renderConfig.range,time.frames),count=exportFrameCount(range.frames,time.fps,fps);
   if(!renderCameraObject())return say('Add a camera before rendering MP4.');
-  if(await ask(`Render ${count} frames at ${width}×${height}, ${fps} FPS with Google Filament?`,['Render MP4','Cancel'])!=='Render MP4')return;
+  if(await ask(`Render ${videoLabel(range,count,fps)} at ${width}×${height} with Google Filament?`,['Render MP4','Cancel'])!=='Render MP4')return;
   setPlaying(false);busy=true;hideHelpers();
   const old=time.t;let started=false,failed=null;
   try {
@@ -1278,7 +1286,8 @@ async function exportFilamentMp4() {
     if(!AndroidSaver.startVideo(width,height,fps,bitrate))throw new Error('Android could not start the MP4 encoder.');
     started=true;
     for(let frame=0;frame<count;frame++){
-      setTime(frame/fps);
+      setTime(outputTime(range,frame,time.fps,fps));
+      monitor.progress(frame+1,count);
       const canvas=await captureFilamentCanvas(width,height);
       if(!AndroidSaver.addVideoFrame(canvasRgbaBottomUp(canvas)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
       say('Filament MP4 · '+(frame+1)+' / '+count);
@@ -1291,7 +1300,7 @@ async function exportFilamentMp4() {
     if(started&&AndroidSaver.cancelVideo)AndroidSaver.cancelVideo();
     say('Filament MP4 export failed: '+error.message);
   } finally {
-    setTime(old);syncFilamentCamera();showHelpers();busy=false;
+    setTime(old);syncFilamentCamera();showHelpers();busy=false;monitor.progress();
   }
   if(!failed)say('Filament MP4 ready. Save it using the Android file picker.');
 }
@@ -1342,8 +1351,8 @@ async function exportImage(catcher) {
 }
 async function exportSequence() {
   if (renderEngineState.selected === 'filament') return exportFilamentSequence();
-  const count = Math.min(time.frames, 240);
-  if (await ask(`Render ${count} frames at 1280×720? This can take several minutes.`, ['Render', 'Cancel']) !== 'Render') return;
+  const range = resolveRange(renderConfig.range, time.frames), count = Math.min(range.frames, 240);
+  if (await ask(`Render ${sequenceLabel(range, count)} at 1280×720? This can take several minutes.`, ['Render', 'Cancel']) !== 'Render') return;
   setPlaying(false);
   busy = true;
   hideHelpers();
@@ -1351,7 +1360,7 @@ async function exportSequence() {
   try {
     resize(1280, 720, 1);
     for (let i = 0; i < count; i++) {
-      setTime(i / time.fps);
+      setTime((range.from + i) / time.fps);
       await Promise.all(objects.filter(o => o.video?.seeking).map(o => new Promise(r => {
         o.video.addEventListener('seeked', r, { once: true });
         setTimeout(r, 1000);
@@ -1360,13 +1369,14 @@ async function exportSequence() {
       renderFinalFrame(1280,720);
       const blob=await new Promise(r=>renderer.domElement.toBlob(r,'image/png'));
       if(!blob)throw new Error('PNG encoding failed on frame '+(i+1));
-      files['frame_' + String(i).padStart(4, '0') + '.png'] = new Uint8Array(await blob.arrayBuffer());
+      files['frame_' + String(range.from + i).padStart(4, '0') + '.png'] = new Uint8Array(await blob.arrayBuffer());
       say('Rendering ' + (i + 1) + '/' + count);
+      monitor.progress(i + 1, count);
       await new Promise(r => setTimeout(r));
     }
     await saveBlob(new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), 'frames.zip');
   } catch(error) { say('Sequence export failed: '+error.message); }
-  finally { setTime(old);showHelpers();busy=false; }
+  finally { setTime(old);showHelpers();busy=false;monitor.progress(); }
 }
 async function exportMp4() {
   if (renderEngineState.selected === 'filament') return exportFilamentMp4();
@@ -1375,9 +1385,9 @@ async function exportMp4() {
   }
   const [width,height]=renderConfig.size.split('x').map(Number);
   const fps=Math.max(1,Math.min(60,Number(renderConfig.fps)||30));
-  const count=exportFrameCount(time.frames,time.fps,fps);
+  const range=resolveRange(renderConfig.range,time.frames),count=exportFrameCount(range.frames,time.fps,fps);
   if (!renderCameraObject()) return say('Add and select a render camera first.');
-  if (await ask(`Render ${count} frames at ${width}×${height}, ${fps} FPS as MP4?`,['Render MP4','Cancel'])!=='Render MP4') return;
+  if (await ask(`Render ${videoLabel(range,count,fps)} at ${width}×${height} as MP4?`,['Render MP4','Cancel'])!=='Render MP4') return;
   setPlaying(false);
   busy=true;
   hideHelpers();
@@ -1404,7 +1414,7 @@ async function exportMp4() {
     for(let frame=0;frame<count;frame++){
       const accum=new Float32Array(pixels.length);
       for(const offset of samples){
-        time.t=Math.max(0,Math.min((count-1)/fps,(frame+offset)/fps));
+        time.t=Math.max(range.from/time.fps,Math.min(range.to/time.fps,outputTime(range,frame,time.fps,fps)+offset/fps));
         applyTime();
         for(const o of objects) if(o.video?.seeking) await new Promise(resolve=>{
           const done=()=>resolve();o.video.addEventListener('seeked',done,{once:true});setTimeout(done,700);
@@ -1418,6 +1428,7 @@ async function exportMp4() {
       for(let p=0;p<finalPixels.length;p++)finalPixels[p]=Math.max(0,Math.min(255,Math.round(accum[p])));
       if(!AndroidSaver.addVideoFrame(base64(finalPixels)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
       say('Encoding MP4 · '+(frame+1)+' / '+count);
+      monitor.progress(frame+1,count);
       await new Promise(resolve=>setTimeout(resolve,0));
     }
     if(!AndroidSaver.finishVideo())throw new Error('MP4 finalization failed.');
@@ -1435,6 +1446,7 @@ async function exportMp4() {
     renderer.setSize(oldSize.x,oldSize.y,false);
     showHelpers();
     busy=false;
+    monitor.progress();
   }
   if(!failed) say('MP4 ready. Save it using the Android file picker.');
 }
@@ -1726,6 +1738,20 @@ const basePages = {
     note('Save project stores editable primitive meshes and scene transforms in an Anora project file. Imported models and video assets should also be exported separately as GLB or source media.');
   },
 };
+function frameRangeControls() {
+  const now = resolveRange(renderConfig.range, time.frames), shown = { from: now.from, to: now.to };
+  let summary;
+  const describe = () => {
+    const r = resolveRange(renderConfig.range, time.frames);
+    summary.textContent = `Renders frames ${r.from} to ${r.to} · ${r.frames} frames · ${(r.frames / time.fps).toFixed(2)} s`;
+  };
+  slider('From frame', shown, 'from', 0, time.frames, 1, () => { renderConfig.range.from = shown.from; describe(); });
+  slider('To frame', shown, 'to', 0, time.frames, 1, () => { renderConfig.range.to = shown.to; describe(); });
+  summary = note('');
+  describe();
+  button('Use whole animation', () => { renderConfig.range = { from: null, to: null }; ui(); });
+  note('Applies to MP4 and PNG sequence. For frames past ' + time.frames + ', raise Length (frames) in Animation.');
+}
 const pages = {
   'Material': basePages.Material,
   'Solid': function() {
@@ -1781,6 +1807,8 @@ const pages = {
     const active=renderCameraObject();panel.append(choose(list.map(c=>[c.id,c.name]),active.id,v=>setRenderCamera(v)));
     note('All final output is rendered through this active camera. Camera gizmos and viewport controls are excluded.');
     button('Enter active camera view',()=>cameraView(active));if(activeViewportCameraId!==null)button('Exit camera view',exitCameraView);
+    title('Frame range');
+    frameRangeControls();
     title('Video output · MP4');
     note('Frame rate');panel.append(choose([[12,'12 FPS'],[24,'24 FPS'],[25,'25 FPS'],[30,'30 FPS'],[48,'48 FPS'],[60,'60 FPS']],renderConfig.fps,v=>renderConfig.fps=Number(v)));
     note('Output aspect ratio / resolution');panel.append(choose([['1280x720','16:9 · 720p'],['1920x1080','16:9 · 1080p'],['720x1280','9:16 · 720p'],['1080x1080','1:1 · 1080'],['960x720','4:3 · 720p']],renderConfig.size,v=>renderConfig.size=v));
@@ -1930,6 +1958,7 @@ async function saveAnoraProject(download=true) {
   let stored = true;
   if (prefs.remember) stored = projects.save(data).ok;
   if (!stored) say('Could not keep this project on the device. Use Save to export the project file.');
+  if (stored || download) { savedStep = history.done[history.done.length - 1]; unsavedSince = null; }
   if (download) await saveBlob(new Blob([json],{type:'application/json'}),(data.name||'Anora-Project').replace(/[^a-z0-9_-]/gi,'_')+'.anora.json');
   else if (stored) say('Project saved on this device');
   renderRecentProjects();
@@ -1959,6 +1988,7 @@ function restoreProject(data) {
   }
   if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});}
   renderCameraId=restoredRenderCameraId??cameraObjects()[0]?.id??null;
+  renderConfig.range={from:null,to:null};
   state.projectName=data.name||'Imported Project';
   // The permanent scene camera is not project content; an empty project still needs a starter mesh.
   if(!cameraObjects().length)createCamera('Camera');
@@ -1986,7 +2016,7 @@ function newAnoraProject() {
   for (const o of [...objects]) if (o.kind !== 'camera') detach(o);
   history.done.length=0; history.undone.length=0;
   restoreTracks({});
-  time.t=0;time.frames=120;
+  time.t=0;time.frames=120;renderConfig.range={from:null,to:null};
   state.projectName='Untitled Project';
   state.selected=null;
   primitive('Cube');
@@ -2046,27 +2076,55 @@ document.querySelector('#lefttools button:first-child').onclick = () => {
 };
 window.addEventListener('resize', () => { if(!state.home) screenSize(); });
 
-let battery = null;
-navigator.getBattery?.().then(b => battery = b);
-let frames = 0, since = performance.now();
-function stats(now) {
-  frames++;
-  if (now - since < 1000) return;
-  const fps = Math.round(frames * 1000 / (now - since));
-  frames = 0;
-  since = now;
-  let tris = 0;
-  for (const o of objects) if (o.root.visible) o.root.traverse(c => {
-    if (c.isMesh && !c.userData.helper) tris += (c.geometry.index?.count ?? c.geometry.attributes.position.count) / 3;
-  });
-  const [word, colour] = fps >= 45 ? ['good', '#4cd964'] : fps >= 25 ? ['fair', '#4aa3ff'] : fps >= 15 ? ['risky', '#ff9f1a'] : ['critical', '#ff453a'];
-  const heap = performance.memory ? ` · JS memory ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB` : '';
-  const power = battery ? ` · battery ${Math.round(battery.level * 100)}%` : '';
-  $('stats').style.display = prefs.diagnostics ? 'block' : 'none';
-  $('stats').textContent = `${fps} fps · ${Math.round(tris)} triangles${heap}${power} · `;
-  $('stats').append(Object.assign(document.createElement('span'), { textContent: word, style: 'color:' + colour }));
-  if (renderEngineState.selected === 'filament' && window.AndroidFilament?.getInfo) $('stats').append(document.createTextNode(' · Filament ' + AndroidFilament.getInfo()));
+// ---------- health overlay (modules/monitor.js + monitor-ui.js) ----------
+let webBattery = null;
+navigator.getBattery?.().then(b => webBattery = b);
+let glLost = false, savedStep, unsavedSince = null;
+renderer.domElement.addEventListener('webglcontextlost', () => { glLost = true; });
+renderer.domElement.addEventListener('webglcontextrestored', () => { glLost = false; });
+function deviceReadings() {
+  if (window.AndroidDevice) return JSON.parse(AndroidDevice.read());
+  return webBattery ? { battery: Math.round(webBattery.level * 100), charging: webBattery.charging } : null;
 }
+function sceneReadings() {
+  let tris = 0, verts = 0, meshes = 0, hidden = 0, heaviest = null, keys = rigMode.keyTimes().length;
+  const materials = new Set();
+  for (const o of objects) {
+    if (o.kind === 'camera') continue;
+    if (!o.root.visible) { hidden++; continue; }
+    let own = 0;
+    o.root.traverse(c => {
+      if (!c.isMesh || c.userData.helper || !c.geometry.attributes.position) return;
+      own += (c.geometry.index?.count ?? c.geometry.attributes.position.count) / 3;
+      verts += c.geometry.attributes.position.count;
+      meshes++;
+      for (const m of [].concat(c.material)) materials.add(m);
+    });
+    tris += own;
+    keys += o.clips?.length || 0;
+    if (!heaviest || own > heaviest.tris) heaviest = { name: o.name, tris: own };
+  }
+  for (const channels of Object.values(tracks)) for (const list of Object.values(channels)) keys += list.length;
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  return {
+    objects: objects.length, hidden, tris, verts, meshes, materials: materials.size, heaviest, keys,
+    textures: renderer.info.memory.textures, cameras: cameraObjects().length, shadowsOff: !prefs.shadows,
+    timeline: `${time.frames} frames · ${time.fps} fps`, viewport: `${size.x} × ${size.y}`,
+  };
+}
+function monitorReadings() {
+  const step = history.done[history.done.length - 1];
+  if (step === savedStep || !step) unsavedSince = null;
+  else unsavedSince ??= performance.now();
+  const filament = renderEngineState.selected === 'filament';
+  return {
+    scene: sceneReadings(), tab: state.tab, dof: cam.dof, shadows: !!prefs.shadows, quality: prefs.quality, busy, glLost,
+    engine: filament ? 'Filament · ' + (window.AndroidFilament?.getInfo?.() || '') : 'Anora Original',
+    unsavedMinutes: unsavedSince === null ? 0 : (performance.now() - unsavedSince) / 60000,
+  };
+}
+const monitor = createMonitor({ host: $('stats'), probe: monitorReadings, device: deviceReadings,
+  enabled: () => !!prefs.diagnostics && !state.home });
 
 // ---------- start ----------
 // Never block the Android WebView startup on an optional HDR environment asset.
@@ -2085,7 +2143,7 @@ renderer.setAnimationLoop(now => {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (busy) return;
-  stats(now);
+  monitor.frame();
   if (time.playing) {
     const end = time.frames / time.fps;
     time.t += dt;

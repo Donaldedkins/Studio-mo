@@ -20,7 +20,7 @@
 ## Before you push
 Run these (the same checks CI runs):
 ```
-node --experimental-default-type=module --test tests/animation.test.mjs tests/render-engine.test.mjs tests/storage.test.mjs tests/frames.test.mjs
+node --experimental-default-type=module --test tests/animation.test.mjs tests/render-engine.test.mjs tests/storage.test.mjs tests/frames.test.mjs tests/monitor.test.mjs tests/render-range.test.mjs
 node --experimental-default-type=module --check app/src/main/assets/www/app.js
 ```
 

@@ -1,6 +1,14 @@
 package com.studio.m0;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Debug;
+import android.os.PowerManager;
+import android.os.Process;
+import android.os.SystemClock;
 import android.graphics.Color;
 import android.media.Image;
 import android.media.MediaCodec;
@@ -29,6 +37,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+
+import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -64,6 +74,7 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         web.addJavascriptInterface(new Saver(), "AndroidSaver");
+        web.addJavascriptInterface(new Device(), "AndroidDevice");
         // Projects live as files in private app storage, not in WebView localStorage.
         web.addJavascriptInterface(new ProjectStorage(getFilesDir()), "AndroidProjects");
 
@@ -146,6 +157,55 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 Toast.makeText(this, "Save failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
+        }
+    }
+
+    /** Read-only phone readings for the health overlay. The page asks about once a second. */
+    private class Device {
+        private long cpuAt, cpuUsed, memoryAt;
+        private long appKb = -1;
+
+        @JavascriptInterface
+        public synchronized String read() {
+            JSONObject out = new JSONObject();
+            try {
+                long now = SystemClock.elapsedRealtime();
+                int cores = Runtime.getRuntime().availableProcessors();
+                out.put("model", Build.MODEL);
+                out.put("cores", cores);
+
+                ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+                ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(memory);
+                out.put("availMB", memory.availMem / 1048576);
+                out.put("totalMB", memory.totalMem / 1048576);
+                out.put("lowMemory", memory.lowMemory);
+                // Measuring our own footprint is the costly reading, so it is refreshed less often.
+                if (appKb < 0 || now - memoryAt >= 5000) { appKb = Debug.getPss(); memoryAt = now; }
+                out.put("appMB", appKb / 1024);
+
+                long used = Process.getElapsedCpuTime();
+                if (cpuAt > 0 && now > cpuAt)
+                    out.put("cpu", Math.min(100, Math.round(100f * (used - cpuUsed) / ((now - cpuAt) * cores))));
+                cpuAt = now;
+                cpuUsed = used;
+
+                Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                if (battery != null) {
+                    int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                    int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                    if (level >= 0 && scale > 0) out.put("battery", level * 100 / scale);
+                    out.put("charging", battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0);
+                    int tenths = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
+                    if (tenths > 0) out.put("tempC", tenths / 10.0);
+                }
+                PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+                out.put("powerSave", power.isPowerSaveMode());
+                if (Build.VERSION.SDK_INT >= 29) out.put("thermal", power.getCurrentThermalStatus());
+                out.put("freeMB", getFilesDir().getUsableSpace() / 1048576);
+            } catch (Exception ignored) {
+                // A reading this phone cannot give is simply left out.
+            }
+            return out.toString();
         }
     }
 

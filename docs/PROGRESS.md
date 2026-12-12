@@ -23,6 +23,14 @@ The living record of how far the project is. Read it when you arrive; add an ent
 - Tested: unit tests; headless Chromium with touch at phone size. No Android device test.
 - Not done: Android colour dialog is not used (12 fixed swatches); widget offsets are not keyframed; at 412 CSS px width the top-bar Save button is off screen (header not changed here).
 
+## 2026-12-13 - health overlay rebuilt, render frame range (who: Claude)
+- Branch: `anora-monitor-overlay-frame-range` (from `anora-rigging-live` 5c0e42d). Not merged.
+- Changed: the old one-line stats text is now `modules/monitor.js` + `monitor-ui.js` (pill, hints, tap-for-details card, render progress and time left); `AndroidDevice.read()` in `MainActivity` supplies memory, temperature, battery, CPU and storage; Render tab has From frame / To frame (`modules/render-range.js`) for MP4 and PNG sequence; number keypad no longer opens off screen.
+- Why: owner asked for an overlay that really updates, shows device, scene and health, and gives advice as things get worse; and to render a chosen frame range.
+- Tested: unit tests; headless Chromium at 846x412 with a stand-in device bridge (escalation, range 24-47 reaching the encoder). Java not compiled locally (CI does). No Android device test.
+- Not done / known issues: Android gives apps no GPU load reading, so none is shown; warning thresholds are estimates for an S8+ and need tuning on the phone; PNG sequence still limited to 240 frames; the range is not saved in the project.
+- Next: phone test, then merge to `anora-trunk` on the owner's approval (this includes the rigging work).
+
 ## Current state (updated 2026-12-12)
 - Branch `anora-filament-live-v2` (from trunk): Filament per-object live sync, smooth shading, rotating HDRI background and live AO; awaiting CI and a phone test. See the 2026-12-12 log entry.
 - Branch `anora-storage-and-modules` (not yet merged, not yet tested on a device): projects now save as files in private app storage instead of WebView `localStorage`; old saved projects migrate automatically on first launch; first two modules (`modules/storage.js`, `modules/frames.js`) split out of `app.js`.

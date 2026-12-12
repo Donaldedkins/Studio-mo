@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-13): health overlay and render frame range
+Requested by the owner on 2026-12-13. New modules `modules/monitor.js`, `monitor-ui.js`, `render-range.js` with tests; `app.js` wiring; a read-only `AndroidDevice` bridge in `MainActivity.java`; `index.html` keypad position; workflow runs the new tests. No new allowlist paths.
+
 ## Current task (2026-12-12): live rigging mode
 Requested by the owner on 2026-12-12: non-renderable bones with solid/wire appearances, working rigging, FK/IK and weight mapping, a constraint sub-mode that can be linked or unlinked, and simple bone shapes. New code: `modules/rig/` (plus `evaluator.js` and `geometry.js` carried over from the unmerged rigging branch). `app.js` edits are hooks only; the workflow runs `tests/rig.test.mjs`. No new paths outside the allowlist.
 

@@ -65,6 +65,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/rig.test.mjs
       - name: Run Rigging module behaviour tests
         run: node --experimental-default-type=module --test tests/rigging.test.mjs
+      - name: Run health-overlay and render-range tests
+        run: node --experimental-default-type=module --test tests/monitor.test.mjs tests/render-range.test.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

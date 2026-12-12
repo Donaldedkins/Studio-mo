@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../app/src/main/assets/www/lib/three.module.js';
 import * as R from '../app/src/main/assets/www/modules/rig/core.js';
 import * as S from '../app/src/main/assets/www/modules/rig/skin.js';
+import * as W from '../app/src/main/assets/www/modules/rig/widgets.js';
 
 const close = (a, b, eps = 1e-3) => assert.ok(a.distanceTo(b) < eps, `${a.toArray()} != ${b.toArray()}`);
 function chain() {
@@ -84,4 +85,41 @@ test('removing and mirroring bones keeps the hierarchy valid', () => {
   assert.equal(twin.name, 'Tail.R');
   assert.equal(twin.head[0], -0.5);
   assert.equal(R.solveRig(rig).matrices.size, rig.bones.length);
+});
+
+test('assigning and unassigning a widget never moves it, and one bone has one widget', () => {
+  const { rig, a, b } = chain();
+  R.poseOf(rig, a.id).r = [0.3, 0, 0.6];
+  const { matrices } = R.solveRig(rig);
+  const make = id => ({ id, bone: null, shape: 'circle', pos: [1, 2, 3], rot: [0.2, 0.4, 0], scale: [0.5, 0.5, 0.5] });
+  const first = make('w1'), second = make('w2');
+  rig.widgets.push(first, second);
+  const where = W.widgetMatrix(first, matrices).elements;
+  const same = () => W.widgetMatrix(first, matrices).elements.forEach((v, i) => assert.ok(Math.abs(v - where[i]) < 1e-6));
+  W.assignWidget(rig, first, b.id, matrices); same();
+  W.assignWidget(rig, second, b.id, matrices); same();
+  assert.equal(first.bone, null);
+  assert.equal(second.bone, b.id);
+});
+
+test('pose scale is uniform, and shared joints move with a resized bone', () => {
+  const { rig, a, b } = chain();
+  R.setPoseFromMatrix(rig, a.id, new THREE.Matrix4().makeScale(1, 8, 1), R.solveRig(rig).matrices, ['s']);
+  const [x, y, z] = rig.pose[a.id].s;
+  assert.ok(Math.abs(x - 2) < 1e-6 && x === y && y === z);
+  R.setBoneEnds(rig, a.id, [0, 0, 0], [0, 1.5, 0]);
+  assert.deepEqual(b.head, [0, 1.5, 0]);
+});
+
+test('drawn strokes are tidied, mirrored and turned into 3D paths', () => {
+  const raw = Array.from({ length: 21 }, (_, i) => [0.02 + i * 0.03, 0.5 + (i % 2) * 0.005]);
+  const stroke = { ...W.tidyStroke(raw, { mirrorX: true }), view: 'top' };
+  assert.equal(stroke.points.length, 2);
+  assert.equal(stroke.points[0][0], 0);
+  assert.equal(stroke.points[0][1], stroke.points[1][1]);
+  const paths = W.widgetPaths({ shape: 'custom', strokes: [stroke] });
+  assert.equal(paths.length, 2);
+  assert.equal(paths[0].at(-1)[0], -paths[1].at(-1)[0]);
+  assert.equal(paths[0][0][1], 0);
+  for (const [shape] of W.WIDGET_SHAPES) assert.ok(W.widgetPaths({ shape }).length);
 });

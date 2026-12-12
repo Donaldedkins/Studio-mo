@@ -2,6 +2,7 @@
 // All rig coordinates are in the rigged object's local space.
 import * as THREE from '../../lib/three.module.js';
 import { applyConstraintStack } from '../rigging/constraints/evaluator.js';
+import { assignWidget } from './widgets.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const V = a => new THREE.Vector3().fromArray(a);
@@ -10,8 +11,8 @@ export const clone = data => JSON.parse(JSON.stringify(data));
 export function createRig() {
   return {
     version: 1, seq: 1, bones: [], pose: {}, ik: [], constraints: [], linked: true,
-    weights: null, keys: [],
-    display: { type: 'octahedral', draw: 'solid', xray: true, visible: true },
+    weights: null, keys: [], widgets: [],
+    display: { type: 'octahedral', draw: 'solid', xray: true, visible: true, widgets: true },
   };
 }
 
@@ -40,6 +41,8 @@ function uniqueName(rig, base) {
 export function removeBone(rig, id) {
   const bone = boneById(rig, id);
   if (!bone) return;
+  const rest = new Map(rig.bones.map(b => [b.id, restMatrix(b)]));
+  for (const w of rig.widgets || []) if (w.bone === id) assignWidget(rig, w, null, rest);
   for (const b of rig.bones) if (b.parent === id) b.parent = bone.parent;
   rig.bones = rig.bones.filter(b => b.id !== id);
   delete rig.pose[id];
@@ -56,15 +59,35 @@ export function mirrorBone(rig, id) {
   if (!swap(bone.name)) bone.name = uniqueName(rig, bone.name + (bone.head[0] + bone.tail[0] >= 0 ? '.L' : '.R'));
   const parent = boneById(rig, bone.parent);
   const twin = parent && swap(parent.name) && rig.bones.find(b => b.name === swap(parent.name));
-  return addBone(rig, { name: swap(bone.name), parent: twin?.id || bone.parent, head: flip(bone.head), tail: flip(bone.tail), shape: bone.shape, size: bone.size });
+  const made = addBone(rig, { name: swap(bone.name), parent: twin?.id || bone.parent, head: flip(bone.head), tail: flip(bone.tail), shape: bone.shape, size: bone.size });
+  made.roll = -(bone.roll || 0);
+  made.thickness = bone.thickness;
+  return made;
 }
 
 export function poseOf(rig, id) { return rig.pose[id] || (rig.pose[id] = { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] }); }
 
 export function restMatrix(bone) {
   const head = V(bone.head), dir = V(bone.tail).sub(head).normalize();
-  return new THREE.Matrix4().compose(head, new THREE.Quaternion().setFromUnitVectors(Y, dir), new THREE.Vector3(1, 1, 1));
+  const q = new THREE.Quaternion().setFromUnitVectors(Y, dir);
+  if (bone.roll) q.multiply(new THREE.Quaternion().setFromAxisAngle(Y, bone.roll));
+  return new THREE.Matrix4().compose(head, q, new THREE.Vector3(1, 1, 1));
 }
+
+// Move a bone's two ends in the rest pose; joints it shares with other bones travel with it.
+export function setBoneEnds(rig, id, head, tail) {
+  const bone = boneById(rig, id), next = [[bone.head, head], [bone.tail, tail]].map(([a, b]) => [[...a], [...b]]);
+  if (V(head).distanceTo(V(tail)) < 1e-3) return;
+  const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-5);
+  for (const other of rig.bones) for (const end of ['head', 'tail']) {
+    const hit = next.find(([from]) => same(other[end], from));
+    if (hit) other[end] = [...hit[1]];
+  }
+  bone.head = [...head]; bone.tail = [...tail];
+}
+
+// Pose scale is always the same on all axes, so a bone grows or shrinks but never stretches.
+export const uniform = s => { const v = Math.max(0.05, Math.abs(s)); return [v, v, v]; };
 export const boneLength = bone => V(bone.head).distanceTo(V(bone.tail));
 
 /**
@@ -103,6 +126,7 @@ export function solveRig(rig, resolveObject = () => null) {
       if (needsTarget && !source) { warnings.push(`${bone.name}: ${c.type} has no target`); continue; }
       local = applyConstraintStack(local, [{ ...c, targetId: needsTarget ? c.target : null, order: 0 }], () => source);
     }
+    local.scale = uniform(local.scale[0] === local.scale[1] ? local.scale[0] : Math.cbrt(Math.abs(local.scale[0] * local.scale[1] * local.scale[2])));
     channels.set(id, local);
     const matrix = base.multiply(new THREE.Matrix4().compose(
       V(local.location), new THREE.Quaternion().setFromEuler(new THREE.Euler().fromArray(local.rotation)), V(local.scale)));
@@ -247,7 +271,7 @@ export function setPoseFromMatrix(rig, id, world, matrices, parts = ['t', 'r', '
   const pose = poseOf(rig, id);
   if (parts.includes('t')) pose.t = t.toArray();
   if (parts.includes('r')) pose.r = new THREE.Euler().setFromQuaternion(q).toArray().slice(0, 3);
-  if (parts.includes('s')) pose.s = s.toArray();
+  if (parts.includes('s')) pose.s = uniform(Math.cbrt(Math.abs(s.x * s.y * s.z)));
 }
 
 export function resetPose(rig) {

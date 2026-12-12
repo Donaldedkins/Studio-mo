@@ -1,6 +1,9 @@
 # Anora incremental build scope policy
 
-## Current task (2026-12-12): Functional Rigging controls and generated character rig
+## Current task (2026-12-12): Live skin binding and weighted deformation continuation
+The owner explicitly requested continuation/editing of the existing Claude-side Build 331 rigging work, with a separate APK copy and no rewrite. Work is isolated on `anora-rigging-completion-2026-12-12`, based on the December 12 rigging source commit. This increment adds a live Three.js deformation adapter, normalized four-influence binding for meshes, deformation updates during timeline evaluation and controller dragging, a Skinning bind/rebind action, and regression tests. Scope remains limited to `app/src/main/assets/www/modules/rigging/`, Rigging-only hooks in `app/src/main/assets/www/app.js`, `tests/rigging.test.mjs` and progress/scope documentation. No merge, trunk release, renderer or signing changes are authorized.
+
+## Previous increment (2026-12-12): Functional Rigging controls and generated character rig
 The owner asked to make Rigging usable. This increment adds Blender-style octahedral bone overlays, selectable viewport control widgets, a basic humanoid rig generator and controller location/rotation/scale keyframes evaluated against the existing timeline playback time. Allowed changes are confined to `app/src/main/assets/www/modules/rigging/`, Rigging-specific integration hooks in `app/src/main/assets/www/app.js`, `tests/rigging.test.mjs` and progress/scope documentation. It does not alter render engines, existing animation channel definitions, project storage, Android manifest, signing or release behaviour. Live weighted mesh deformation, imported armature binding, IK pose solving and project persistence remain separate work.
 
 ## Previous task (2026-12-11): Rigging module and first workspace integration

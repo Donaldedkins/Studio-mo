@@ -188,3 +188,28 @@ test('controller animation keys evaluate location, rotation and widget scale ind
   assert.deepEqual(controller.offset, [0,0,0]);
   assert.equal(api.serialize(rig.id).controllers[0].keyframes.location.length, 2);
 });
+
+
+test('skin binding exposes a defensive rest-position snapshot', () => {
+  const api=createRiggingModule();
+  const rig=api.createRig('Skin snapshot');
+  api.addBone(rig.id,{name:'Root',head:[0,0,0],tail:[0,1,0]});
+  api.bindMeshWeights(rig.id,'mesh-a',[0,0,0,1,0,0]);
+  const snapshot=api.getSkinBinding(rig.id,'mesh-a');
+  assert.equal(snapshot.vertexCount,2);
+  snapshot.positions[0]=99;
+  assert.equal(api.getSkinBinding(rig.id,'mesh-a').positions[0],0);
+});
+
+test('linear blend skinning applies weighted bone transforms and preserves unweighted vertices', async () => {
+  const {blendSkinVertex}=await import('../app/src/main/assets/www/modules/rigging/viewport/adapter.js');
+  const T=await import('../app/src/main/assets/www/lib/three.module.js');
+  const translate=new T.Matrix4().makeTranslation(2,0,0);
+  assert.deepEqual(blendSkinVertex(T,[1,2,3],[['arm',1]],new Map([['arm',translate]])),[3,2,3]);
+  assert.deepEqual(blendSkinVertex(T,[1,2,3],[['arm',0]],new Map([['arm',translate]])),[1,2,3]);
+  const half=blendSkinVertex(T,[0,0,0],[['arm',.5],['leg',.5]],new Map([
+    ['arm',new T.Matrix4().makeTranslation(2,0,0)],
+    ['leg',new T.Matrix4().makeTranslation(0,2,0)]
+  ]));
+  assert.deepEqual(half,[1,1,0]);
+});

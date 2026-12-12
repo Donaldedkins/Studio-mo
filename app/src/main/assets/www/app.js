@@ -700,6 +700,7 @@ function applyTime() {
   }
   if (riggingModule.activeRig) {
     riggingModule.evaluateRigAnimation(riggingModule.activeRig.id, time.t * time.fps);
+    rigViewport.updateSkinning();
     if (!gizmo.dragging) rigViewport.sync();
   }
   followActiveCamera();
@@ -1715,7 +1716,7 @@ const basePages = {
 };
 const riggingModule = createRiggingModule();
 const riggingWorkspace = createRiggingWorkspaceState();
-const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig });
+const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig, getRiggingModule: () => riggingModule });
 
 const pages = {
   'Material': basePages.Material,
@@ -1759,7 +1760,7 @@ const pages = {
           say('Basic skeleton and control widgets generated. Mesh binding is the next step.');
         } catch (error) { say(error.message); }
       },
-      bindToSelectedObject: () => { if (!state.selected) return say('Select a character or mesh first'); rigViewport.setOwner(state.selected); say('Armature attached to ' + state.selected.name); },
+      bindToSelectedObject: () => { if (!state.selected) return say('Select a character or mesh first'); try { rigViewport.setOwner(state.selected); const result=rigViewport.bindMeshes(); say('Bound '+result.vertexCount+' vertices across '+result.meshCount+' mesh(es). Skin deformation is live.'); } catch(error) { say('Skin bind failed: '+error.message); } },
       frame: Math.round(time.t * time.fps),
       onChange: () => ui(),
     });

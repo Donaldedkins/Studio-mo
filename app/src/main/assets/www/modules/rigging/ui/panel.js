@@ -105,7 +105,22 @@ export function renderRiggingPanel(host, api, workspace, context = {}) {
       api.addBone(rig.id, { name, parentId: parentId || null, head, tail: [head[0],head[1]+0.5,head[2]], connected: !!parent, role: 'control' });
       refresh();
     });
-    if (!bones.length) note(host, 'No bones yet. Add a root bone, then choose it as the parent for child bones.');
+
+    if (bones.length >= 2) {
+      heading(host, 'Two-bone IK pose');
+      let rootIkId=bones[0].id, midIkId=bones.find(b=>b.parentId===rootIkId)?.id||bones[1].id;
+      select(host,bones.map(b=>[b.id,'Root · '+b.name]),rootIkId,v=>{rootIkId=v;midIkId=bones.find(b=>b.parentId===v)?.id||midIkId;});
+      select(host,bones.filter(b=>b.parentId===rootIkId).map(b=>[b.id,'Child · '+b.name]),midIkId,v=>{midIkId=v;});
+      action(host,'Solve IK to target…',()=>{
+        const targetRaw=window.prompt('Target position in rig-local XYZ','0,1,0');if(targetRaw===null)return;
+        const poleRaw=window.prompt('Pole position in rig-local XYZ','0,0,1');if(poleRaw===null)return;
+        const target=targetRaw.split(',').map(Number),pole=poleRaw.split(',').map(Number);
+        if(target.length!==3||pole.length!==3||![...target,...pole].every(Number.isFinite))return window.alert('Enter three finite numbers for target and pole.');
+        try{const result=context.solveIK?.(rootIkId,midIkId,target,pole);note(host,result?.reachable?'Target reached.':'Target outside reach; limb clamped to its reachable limit.');refresh();}
+        catch(error){window.alert(error.message);}
+      });
+    }
+\n    if (!bones.length) note(host, 'No bones yet. Add a root bone, then choose it as the parent for child bones.');
     for (const bone of bones) {
       const depth = bone.depth || 0;
       const row = make('div', { style: 'padding:6px 5px;margin:3px 0;border:1px solid var(--line);border-radius:6px;font-size:12px' }, host);

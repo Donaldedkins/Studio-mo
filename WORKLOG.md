@@ -1,0 +1,14 @@
+# Agent operation log
+
+Append-only recovery journal for work in this repository. All timestamps are UTC.
+Never put secrets, tokens, private keys, or credentials here.
+
+## 2026-12-12 — Continuity/recovery rules
+- Branch: `add-agent-continuity-rules`
+- Scope: documentation-only changes; no Anora source, build, release, or other feature branches touched.
+- Added durable recovery protocol to `CLAUDE.md` and synchronized `AGENTS.md`.
+- Rules require updating this log and `HANDOFF.md` before/after meaningful operations, recording touched paths, outcomes, failures, tests, commit SHAs, and exact next action; coherent WIP checkpoints must be committed and pushed promptly.
+- Added recovery steps for the next agent and explicitly documented that local-only/unpushed work cannot be recovered after a crash.
+- Commits: `8b93ecc6303faf71d2edef50dbf21bd4c477fe34` (CLAUDE.md); `f90b0fa31f7b2d61b25589b7142f33c364803378` (AGENTS.md).
+- Verification still pending: re-fetch both files, confirm identical contents, and verify PR #5 remains open and unmerged.
+- Next action: perform verification and update HANDOFF.md with the final checkpoint.

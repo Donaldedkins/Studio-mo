@@ -75,6 +75,9 @@ export function renderRiggingPanel(host, api, workspace, context = {}) {
 
   if (workspace.activeSubtab === 'armature') {
     heading(host, 'Armature');
+    action(host, 'Bind to selected scene object', () => { context.bindToSelectedObject?.(); refresh(); }, !!context.selected);
+    if (context.selectedBone) note(host, 'Selected bone: ' + context.selectedBone.name + ' · TRS edits this bone only.');
+    else note(host, 'Bind a scene object, then tap a visible bone in the viewport to select it.');
     const bones = api.getBoneHierarchy(rig.id);
     let parentId = '';
     select(host, [['','No parent'], ...bones.map(b => [b.id, b.name])], parentId, value => { parentId = value; });

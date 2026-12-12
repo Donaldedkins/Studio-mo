@@ -2,7 +2,8 @@
 Fix Filament integration in Anora (Studio-mo).
 
 # Branch / PR
-(fill in)
+- Branch: `add-agent-continuity-rules`
+- PR: https://github.com/Donaldedkins/Studio-mo/pull/5 (draft; targets `main`)
 
 # Done
 (nothing yet)

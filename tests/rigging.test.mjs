@@ -97,3 +97,48 @@ test('constraint stacks can target scene objects and be edited or reordered', ()
   assert.equal(first.order, 1);
   assert.equal(second.order, 0);
 });
+
+test('two-bone IK solves a reachable target and clamps an unreachable target', async () => {
+  const { solveTwoBoneIK } = await import('../app/src/main/assets/www/modules/rigging/pose/ik.js');
+  const solved = solveTwoBoneIK([0,0,0],[0,1,0],[0,2,0],[1,1,0],[0,0,1]);
+  assert.equal(solved.reachable, true);
+  assert.ok(Math.abs(Math.hypot(...solved.joint)-1)<1e-6);
+  assert.ok(Math.abs(Math.hypot(...solved.end)-Math.sqrt(2))<1e-6);
+  const far = solveTwoBoneIK([0,0,0],[0,1,0],[0,2,0],[10,0,0],[0,0,1]);
+  assert.equal(far.reachable, false);
+  assert.ok(far.solvedDistance<2);
+});
+
+test('automatic skin weights normalize and weight painting preserves vertex sums', async () => {
+  const { computeAutomaticWeights, paintWeights, normalizeWeightMap } = await import('../app/src/main/assets/www/modules/rigging/skinning/weights.js');
+  const bones = [
+    { id:'upper', head:[0,0,0], tail:[0,1,0] },
+    { id:'lower', head:[0,1,0], tail:[0,2,0] },
+  ];
+  const weights = computeAutomaticWeights([0,.25,0, 0,1.75,0], bones, { maxInfluences:2 });
+  for(let vertex=0;vertex<2;vertex++){
+    const sum=[...weights.values()].reduce((total,array)=>total+array[vertex],0);
+    assert.ok(Math.abs(sum-1)<1e-6);
+  }
+  paintWeights(weights,'upper',[0],.5,'replace');
+  assert.ok(Math.abs(weights.get('upper')[0]+weights.get('lower')[0]-1)<1e-6);
+  normalizeWeightMap(weights,2);
+  assert.ok(Math.abs(weights.get('upper')[1]+weights.get('lower')[1]-1)<1e-6);
+});
+
+test('Rigging API binds, paints, normalizes and serializes mesh weight groups', () => {
+  const api=createRiggingModule();
+  const rig=api.createRig('Character');
+  const upper=api.addBone(rig.id,{name:'upper',head:[0,0,0],tail:[0,1,0]});
+  const lower=api.addBone(rig.id,{name:'lower',parentId:upper.id,head:[0,1,0],tail:[0,2,0]});
+  const binding=api.bindMeshWeights(rig.id,'mesh-1',[0,.25,0,0,1.75,0],{maxInfluences:2});
+  assert.equal(binding.vertexCount,2);
+  api.paintMeshWeights(rig.id,'mesh-1',upper.id,[0],.7);
+  api.normalizeMeshWeights(rig.id,'mesh-1');
+  const weights=api.getMeshWeights(rig.id,'mesh-1');
+  assert.ok(weights.has(lower.id));
+  const serialized=api.serialize(rig.id);
+  assert.equal(serialized.skinBindings[0].meshId,'mesh-1');
+  assert.equal(serialized.skinBindings[0].weights.length,2);
+  assert.equal(api.readyForEditorIntegration,false);
+});

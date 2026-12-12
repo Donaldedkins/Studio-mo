@@ -15,7 +15,7 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 - `ui/workspace.js`: Rigging main-tab identity and subtab navigation model.
 - `ui/panel.js`: first live panel set for Overview, Armature, Controllers, Constraints, Drivers, Skinning and Mechanical.
 - `CHECKLIST.md`: ordered implementation and acceptance gates.
-- Still to build: viewport controller drawing/picking, skinning, IK, path constraints, mechanical joint solvers and live scene/animation adapters.
+- Still to build: viewport controller drawing/picking, live pose-matrix application, live mesh deformation, interactive weight-paint picking, path constraints, mechanical joint solvers and live scene/animation adapters. The module now includes a tested two-bone IK position solver and automatic/manual normalized mesh-weight data operations; these are not yet applied to live Three.js meshes.
 
 ## Rig modes
 1. Character: deform bones, control bones, helper bones, skinning, IK/FK and pose controls.

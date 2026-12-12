@@ -3,6 +3,8 @@ import { createControllerGeometry } from './controllers/geometry.js';
 import { applyConstraintStack, getConstraintImplementationStatus } from './constraints/evaluator.js';
 import { DependencyGraph } from './core/dependency-graph.js';
 import { compileDriverExpression, evaluateDriver } from './drivers/expression.js';
+import { solveTwoBoneIK } from './pose/ik.js';
+import { computeAutomaticWeights, normalizeWeightMap, paintWeights } from './skinning/weights.js';
 /**
  * Anora Rigging module boundary and data-model foundation.
  *
@@ -115,7 +117,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     const id = makeId('rig');
     const rig = {
       id, name: String(name || 'Rig'), profile,
-      bones: new Map(), controllers: new Map(), constraints: [], drivers: [],
+      bones: new Map(), controllers: new Map(), constraints: [], drivers: [], skinBindings: new Map(),
       metadata: { schemaVersion: RIGGING_MODULE_VERSION },
       dependencyGraph: new DependencyGraph(),
     };
@@ -276,6 +278,42 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     return constraint;
   }
 
+  function bindMeshWeights(rigId, meshId, positions, options = {}) {
+    const rig = requireRig(rigId);
+    if (typeof meshId !== 'string' || !meshId) throw new TypeError('Mesh binding requires a stable mesh ID');
+    const bones = hierarchyOrder(rig.bones);
+    if (!bones.length) throw new Error('Create at least one bone before binding a mesh');
+    const values = Array.from(positions || []);
+    const weights = computeAutomaticWeights(values, bones, options);
+    const binding = { meshId, vertexCount: values.length / 3, positions: values, weights };
+    rig.skinBindings.set(meshId, binding);
+    notify('mesh-weights-bound', { rigId: rig.id, meshId, vertexCount: binding.vertexCount });
+    return { meshId, vertexCount: binding.vertexCount, boneCount: weights.size };
+  }
+
+  function paintMeshWeights(rigId, meshId, boneId, vertexIndices, value, mode = 'replace') {
+    const rig = requireRig(rigId), binding = rig.skinBindings.get(meshId);
+    if (!binding) throw new Error('Mesh weight binding not found: ' + meshId);
+    if (!rig.bones.has(boneId)) throw new Error('Bone not found: ' + boneId);
+    paintWeights(binding.weights, boneId, vertexIndices, value, mode);
+    notify('mesh-weights-painted', { rigId: rig.id, meshId, boneId, count: vertexIndices.length, mode });
+    return binding.weights;
+  }
+
+  function normalizeMeshWeights(rigId, meshId) {
+    const rig = requireRig(rigId), binding = rig.skinBindings.get(meshId);
+    if (!binding) throw new Error('Mesh weight binding not found: ' + meshId);
+    normalizeWeightMap(binding.weights, binding.vertexCount);
+    notify('mesh-weights-normalized', { rigId: rig.id, meshId });
+    return binding.weights;
+  }
+
+  function getMeshWeights(rigId, meshId) {
+    const binding = requireRig(rigId).skinBindings.get(meshId);
+    if (!binding) return null;
+    return new Map([...binding.weights].map(([id, values]) => [id, new Float32Array(values)]));
+  }
+
   function addDriver(rigId, options = {}) {
     const rig = requireRig(rigId);
     if (!options.target || typeof options.target.property !== 'string') {
@@ -401,6 +439,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
       controllers: [...rig.controllers.values()].map(c => ({ ...c, offset: c.offset.slice(), rotation: c.rotation.slice() })),
       constraints: rig.constraints.map(c => ({ ...c, settings: { ...c.settings } })),
       drivers: rig.drivers.map(d => ({ ...d, target: { ...d.target }, variables: d.variables.map(v => ({ ...v })) })),
+      skinBindings: [...rig.skinBindings.values()].map(b => ({ meshId: b.meshId, vertexCount: b.vertexCount, positions: b.positions.slice(), weights: [...b.weights].map(([id, values]) => ({ boneId: id, values: Array.from(values) })) })),
       metadata: { ...rig.metadata },
     };
   }
@@ -410,6 +449,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     addBone, removeBone, reparentRigBone, mirrorRigBones, getBoneHierarchy,
     addController, getControllerGeometry, addConstraint, updateConstraint, removeConstraint, addDriver,
     addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver,
+    bindMeshWeights, paintMeshWeights, normalizeMeshWeights, getMeshWeights, solveTwoBoneIK,
     evaluateConstraints, evaluatePropertyDriver, getDependencyGraph, getConstraintImplementationStatus, serialize,
     wheelRotationFromDistance, evaluateWheelRollContribution, sampleDriverChannel,
     get activeRig() { return getRig(); },

@@ -33,8 +33,9 @@ Use this as the ordered implementation and release gate. A checked item means it
 
 ## 4. Skinning and deformation
 - [ ] Bind mesh to armature.
-- [ ] Automatic weights and manual vertex groups.
-- [ ] Weight paint, normalize, smooth, mirror and lock.
+- [x] Automatic weights and per-bone weight groups in module data; live vertex-buffer binding remains open.
+- [x] Programmatic weight painting and normalization with preserved per-vertex sums.
+- [ ] Interactive viewport weight paint, smoothing, mirroring, locking and live deformation.
 - [ ] Live deformation preview and joint stress tests.
 - [ ] Twist bones, corrective deformation and optional facial controls.
 
@@ -46,7 +47,9 @@ Use this as the ordered implementation and release gate. A checked item means it
 - [ ] Limit Location, Rotation, Scale and Distance.
 - [ ] Follow Path, Clamp To, Track To, Damped Track and Locked Track.
 - [ ] Transformation, Action and Shrinkwrap.
-- [ ] Bone IK, Spline IK, Stretch To, Maintain Volume and Armature.
+- [x] Two-bone IK positional solver with target/pole geometry and reach clamping.
+- [ ] Convert IK solutions into local bone rotations and apply to the live pose/viewport.
+- [ ] Spline IK, Stretch To, Maintain Volume and Armature.
 - [ ] Mechanical Fixed, Hinge, Slider, Gear, Rack-and-Pinion and Spring.
 - [ ] Per-constraint tests for axes, spaces, offsets, influence, mute and invalid targets.
 

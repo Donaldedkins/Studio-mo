@@ -1,5 +1,14 @@
 # Anora 3D progress log
 
+## 2026-12-12 - Rigging IK and skin-weight data foundation
+- Branch: `anora-rigging-module-trunk-2026-12-11`; PR #4 remains isolated and unmerged.
+- Added a two-bone IK positional solver with target/pole handling, reach clamping and degenerate-input checks. Added automatic inverse-distance mesh weights, normalized per-bone weight maps, programmatic paint/add/subtract operations and API-level mesh weight binding/serialization.
+- Added Rigging API methods for binding, painting, normalizing and retrieving mesh weight data; added unit tests for solver geometry, normalization and serialization.
+- Kept changes inside `modules/rigging/`, `tests/rigging.test.mjs` and this progress log. No renderer, live scene mesh buffers, animation timeline, project storage, Android manifest or release files changed.
+- Limitation: this is a tested solver/data layer, not yet live IK posing or skinned-mesh deformation. The editor still needs a host adapter to convert solved joints into bone-local rotations, connect vertex weights to Three.js geometry, provide interactive vertex picking, and keep rig controls out of all render/export paths.
+- Next verification: run the full GitHub Actions test/syntax/scope/Gradle pipeline; only after it passes should the branch APK be treated as a test candidate. On-device validation remains required.
+
+
 ## 2026-12-12 - Android update/install reliability repair
 - Branch: `anora-rigging-module-trunk-2026-12-11`; kept separate from `anora-trunk`. No release published or overwritten.
 - Diagnosis: the Android app used a fixed `versionCode 9` for every APK. Android rejects an update whose versionCode is not higher than the installed package, which explains the repeated need to uninstall. The build workflow also allowed a temporary/cached signing key or newly generated key when the permanent key secret was missing; a different signing certificate also prevents in-place updates. The current source has no in-app APK updater implementation: installs are handled by Android after downloading an APK.

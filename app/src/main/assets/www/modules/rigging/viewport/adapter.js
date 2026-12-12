@@ -37,7 +37,7 @@ function rotateEuler(THREE,v,e){
  const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(e[0]||0,e[1]||0,e[2]||0,'XYZ'));
  return v.applyQuaternion(q);
 }
-export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRiggingModule,onChange}){
+export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRiggingModule,onChange,onCommit}){
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();
  let owner=null,group=null,pivot=null,selected=null,selectedKind=null,drag=null;
  const skinMeshes=new Map();
@@ -239,7 +239,15 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   if(e.value&&pivot&&gizmo.object===pivot&&selected){
    const rig=getRig(),item=selectedKind==='bone'?rig?.bones.get(selected):rig?.controllers.get(selected);
    if(item)drag={kind:selectedKind,id:selected,head:item.head?.slice(),tail:item.tail?.slice(),offset:item.offset?.slice(),rotation:item.rotation?.slice(),size:item.size,position:pivot.position.clone(),quaternion:pivot.quaternion.clone(),scale:pivot.scale.clone()};
-  }else if(!e.value&&drag){drag=null;sync();}
+  }else if(!e.value&&drag){
+   const d=drag,rig=getRig(),item=d.kind==='bone'?rig?.bones.get(d.id):rig?.controllers.get(d.id);
+   if(item){
+    const before=d.kind==='bone'?{head:d.head.slice(),tail:d.tail.slice()}:{offset:d.offset.slice(),rotation:d.rotation.slice(),size:d.size};
+    const after=d.kind==='bone'?{head:item.head.slice(),tail:item.tail.slice()}:{offset:item.offset.slice(),rotation:item.rotation.slice(),size:item.size};
+    onCommit?.({kind:d.kind,id:d.id,before,after});
+   }
+   drag=null;sync();
+  }
  });
  gizmo.addEventListener('objectChange',()=>{
   if(!drag||!pivot||gizmo.object!==pivot)return;

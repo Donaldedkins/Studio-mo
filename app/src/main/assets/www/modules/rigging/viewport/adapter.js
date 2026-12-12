@@ -2,6 +2,15 @@ import { createControllerGeometry } from '../controllers/geometry.js';
 
 /** Live armature overlays, Blender-style octahedral bones, controller picking and TRS. */
 const vec=(T,a)=>new T.Vector3(a[0],a[1],a[2]), arr=v=>[v.x,v.y,v.z];
+export function blendSkinVertex(THREE, position, weights, boneMatrices) {
+ const source=new THREE.Vector3(position[0],position[1],position[2]),out=new THREE.Vector3(),result=new THREE.Vector3();
+ let total=0;
+ for(const [boneId,weight] of weights){const matrix=boneMatrices.get(boneId);if(weight>0&&matrix){out.copy(source).applyMatrix4(matrix);result.addScaledVector(out,weight);total+=weight;}}
+ if(total<1e-8)return position.slice();
+ if(total<.9999)result.addScaledVector(source,1-total);
+ return [result.x,result.y,result.z];
+}
+
 export function transformBoneEndpoints(T,head,tail,mode,before,after){
  const h=vec(T,head),t=vec(T,tail);
  if(mode==='translate'){const d=after.position.clone().sub(before.position);h.add(d);t.add(d);}
@@ -36,7 +45,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
  const normal=mat(0xcbd2dc),active=mat(0xffa329),control=mat(0x69c8ff);
  const controllerMaterials=new Map();
  const controllerMaterial=c=>{if(!controllerMaterials.has(c))controllerMaterials.set(c,new THREE.LineBasicMaterial({color:c,depthTest:false,depthWrite:false,transparent:true}));return controllerMaterials.get(c);};
- function clear(){if(group){group.traverse(n=>{if(n.geometry)n.geometry.dispose();});group.removeFromParent();}group=null;pivot=null;skinMeshes.clear();}
+ function clear(){if(group){group.traverse(n=>{if(n.geometry)n.geometry.dispose();});group.removeFromParent();}group=null;pivot=null;}
  function setOwner(o){
   if(owner===o){sync();return;}
   if(gizmo.object===pivot)gizmo.detach();clear();owner=o||null;selected=null;selectedKind=null;
@@ -108,7 +117,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
    }
    const meshId=String(owner.id)+':'+mesh.uuid;
    api.bindMeshWeights(rig.id,meshId,bind,{maxInfluences:4,falloff:2});
-   skinMeshes.set(meshId,{mesh,bindPositions:bind,original:position.array.slice(),owner});
+   skinMeshes.set(meshId,{mesh,owner});
    total+=position.count;
   }
   sync();return {meshCount:meshes.length,vertexCount:total};
@@ -117,7 +126,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   const rig=getRig(),api=getRiggingModule?.();
   if(!owner||!rig||!api||!skinMeshes.size)return 0;
   owner.root.updateMatrixWorld(true);
-  const yAxis=new THREE.Vector3(0,1,0),zero=new THREE.Vector3();
+  const yAxis=new THREE.Vector3(0,1,0);
   const transforms=new Map();
   for(const bone of rig.bones.values()){
    const restHead=bone.restHead||bone.head,restTail=bone.restTail||bone.tail;
@@ -142,15 +151,12 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
    mesh.updateWorldMatrix(true,false);
    const toOwner=mesh.matrixWorld.clone().premultiply(owner.root.matrixWorld.clone().invert());
    const fromOwner=toOwner.clone().invert();
-   const p=new THREE.Vector3(),out=new THREE.Vector3(),weighted=new THREE.Vector3();
+   const vertexWeights=new Array(weights.size);
    for(let i=0;i<binding.vertexCount;i++){
-    p.fromArray(binding.positions,i*3);weighted.set(0,0,0);let sum=0;
-    for(const [boneId,values] of weights){
-     const w=values[i],matrix=transforms.get(boneId);
-     if(w>0&&matrix){out.copy(p).applyMatrix4(matrix);weighted.addScaledVector(out,w);sum+=w;}
-    }
-    if(sum<1e-8)weighted.copy(p);else if(sum<.9999)weighted.addScaledVector(p,1-sum);
-    weighted.applyMatrix4(fromOwner);attr.setXYZ(i,weighted.x,weighted.y,weighted.z);
+    let wi=0;for(const [boneId,values] of weights)vertexWeights[wi++]=[boneId,values[i]];
+    const deformed=blendSkinVertex(THREE,[binding.positions[i*3],binding.positions[i*3+1],binding.positions[i*3+2]],vertexWeights,transforms);
+    const local=new THREE.Vector3(deformed[0],deformed[1],deformed[2]).applyMatrix4(fromOwner);
+    attr.setXYZ(i,local.x,local.y,local.z);
    }
    attr.needsUpdate=true;mesh.geometry.computeVertexNormals();mesh.geometry.computeBoundingSphere();changed+=binding.vertexCount;
   }
@@ -211,7 +217,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
    b.tail=arr(vec(THREE,b.head).add(dir));
    onChange?.({type:'controller',item:c,bone:b});
   }
-  draw();
+  draw();updateSkinning();
  });
  return Object.freeze({
   setOwner,sync,pick,selectBone,selectController,bindMeshes,updateSkinning,

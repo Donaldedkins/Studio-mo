@@ -1,4 +1,11 @@
 plugins { id 'com.android.application' }
+
+// Android requires every update to have a strictly higher versionCode.
+// Use the monotonically increasing GitHub Actions run number so every CI APK,
+// including feature-branch test builds, can update the previously installed APK.
+def anoraBuildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '10').toInteger()
+def anoraVersionCode = Math.max(10, anoraBuildNumber)
+
 android {
     namespace 'com.studio.m0'
     compileSdk 34
@@ -6,8 +13,8 @@ android {
         applicationId 'com.anora.three'
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName '0.9'
+        versionCode anoraVersionCode
+        versionName "0.9.${anoraBuildNumber}"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-11): Rigging module and first workspace integration
+The owner first approved the isolated module foundation, then explicitly approved integration ("Integrate"). New/changed files are limited to `app/src/main/assets/www/modules/rigging/`, `app/src/main/assets/www/app.js` (Rigging import and page registration only), `tests/rigging.test.mjs`, workflow validation and progress/scope documentation. The visible Rigging mode now hosts Overview, Armature, Controllers, Constraints, Drivers, Skinning and Mechanical panels. The module remains compartmentalized. This integration does not alter renderer, timeline, project storage, Android manifest, resources, signing or release behaviour. Live scene transform/deformation, viewport controller drawing/picking, persistence and undo integration remain explicitly out of scope for this first UI connection. Work stays on `anora-rigging-module-trunk-2026-12-11`; do not merge until CI and device verification are reviewed.
+
 ## Current task (2026-12-11): modern UI and Filament upgrade
 Requested by the owner on 2026-12-10/11 ("a new upgrade build with a more modern UI with smooth UI animations", Filament as smooth as the glTF viewer). New prefix allowed: `app/src/main/java/com/studio/m0/render/` (new `IblBuilder.java`). Also edited from the allowlist: `FilamentRenderer.java`, `FilamentSceneBridge.java`, `app.js`, the workflow (new tests), the checker. New modules: `modules/filament-live.js`, `modules/ui-theme.js`. Nothing in `mesh.js`, `editor.js`, the manifest or resources changed. Branch builds and tests only; releases still come from `anora-trunk` after approval.
 

@@ -1,6 +1,8 @@
 name: Build Anora 3D APK
 on:
   push:
+  pull_request:
+    branches: ["anora-trunk"]
   workflow_dispatch:
     inputs:
       export_signing_key:
@@ -61,6 +63,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/storage.test.mjs tests/frames.test.mjs
       - name: Run Filament live-sync and UI theme tests
         run: node --experimental-default-type=module --test tests/filament-live.test.mjs tests/ui-theme.test.mjs
+      - name: Run Rigging module behaviour tests
+        run: node --experimental-default-type=module --test tests/rigging.test.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -76,7 +80,7 @@ jobs:
           node --experimental-default-type=module --check app/src/main/assets/www/editor.js
           node --experimental-default-type=module --check app/src/main/assets/www/anim.js
           node --experimental-default-type=module --check app/src/main/assets/www/mesh.js
-          for f in app/src/main/assets/www/modules/*.js; do node --experimental-default-type=module --check "$f"; done
+          find app/src/main/assets/www/modules -type f -name '*.js' -print0 | xargs -0 -r -n1 node --experimental-default-type=module --check
       - name: Enforce approved change scope and progress log
         env:
           BEFORE: ${{ github.event.before }}
@@ -102,31 +106,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Load the permanent signing key (repository secret)
-        id: key
+      - name: Require the permanent Anora signing key
         env:
           KEY_B64: ${{ secrets.ANORA_DEBUG_KEYSTORE_B64 }}
         run: |
-          mkdir -p ~/.android
-          if [ -n "$KEY_B64" ]; then
-            echo "$KEY_B64" | base64 -d > ~/.android/debug.keystore
-            echo "permanent=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "permanent=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::ANORA_DEBUG_KEYSTORE_B64 is not set. Using the temporary cached key. See docs/PROGRESS.md."
+          if [ -z "$KEY_B64" ]; then
+            echo "::error::ANORA_DEBUG_KEYSTORE_B64 is required. Refusing to create an APK with a temporary signing identity."
+            exit 1
           fi
-      - name: Fall back to the cached key (temporary, until the secret exists)
-        if: steps.key.outputs.permanent != 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: anora-3d-debug-key-v1
-      - name: Create a test key if there is none yet
+          mkdir -p ~/.android
+          echo "$KEY_B64" | base64 -d > ~/.android/debug.keystore
+          keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey >/dev/null
+      - name: Build APK with monotonically increasing Android versionCode
+        run: gradle :app:assembleDebug --stacktrace -Pandroid.useAndroidX=true
+      - name: Verify APK signature and package version
         run: |
-          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore \
-            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
-            -validity 10000 -dname "CN=Anora 3D,O=Anora,C=UG"
-      - run: gradle :app:assembleDebug --stacktrace -Pandroid.useAndroidX=true
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -n "$APKSIGNER" && test -n "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$AAPT" dump badging "$APK" | grep -E "^package:|^sdkVersion:|^targetSdkVersion:"
       - name: Upload debug APK as a build artifact (every branch)
         uses: actions/upload-artifact@v4
         with:
@@ -135,7 +135,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Explain why this build was not published
-        if: github.ref_name != env.TRUNK_BRANCH || steps.key.outputs.permanent != 'true'
+        if: github.ref_name != env.TRUNK_BRANCH
         run: |
           if [ "$GITHUB_REF_NAME" != "$TRUNK_BRANCH" ]; then
             echo "::notice::Not published: only $TRUNK_BRANCH publishes releases. The APK is a build artifact."
@@ -143,7 +143,7 @@ jobs:
             echo "::warning::Not published: trunk releases need the permanent signing key secret, so testers never get an APK that refuses to update."
           fi
       - name: Publish Anora 3D APK with progress notes (trunk only)
-        if: github.ref_name == env.TRUNK_BRANCH && steps.key.outputs.permanent == 'true'
+        if: github.ref_name == env.TRUNK_BRANCH
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -1717,7 +1717,7 @@ const basePages = {
 };
 const riggingModule = createRiggingModule();
 const riggingWorkspace = createRiggingWorkspaceState();
-const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig, getRiggingModule: () => riggingModule, onCommit: change => { const apply = value => { const rig=riggingModule.activeRig; if(!rig)return; const item=change.kind==='bone'?rig.bones.get(change.id):rig.controllers.get(change.id); if(!item)return; if(change.kind==='bone'){item.head=value.head.slice();item.tail=value.tail.slice();item.restHead=value.head.slice();item.restTail=value.tail.slice();}else{item.offset=value.offset.slice();item.rotation=value.rotation.slice();item.size=value.size;} rigViewport.sync();rigViewport.updateSkinning(); }; history.push(()=>apply(change.before),()=>apply(change.after)); } });
+const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig, getRiggingModule: () => riggingModule, onCommit: change => { const apply = value => { const rig=riggingModule.activeRig; if(!rig)return; const item=change.kind==='bone'?rig.bones.get(change.id):rig.controllers.get(change.id); if(!item)return; if(change.kind==='bone'){item.head=value.head.slice();item.tail=value.tail.slice();item.restHead=value.head.slice();item.restTail=value.tail.slice();}else{item.offset=value.offset.slice();item.rotation=value.rotation.slice();item.size=value.size;item.baseOffset=value.offset.slice();item.baseRotation=value.rotation.slice();item.baseSize=value.size;} rigViewport.sync();rigViewport.updateSkinning(); }; history.push(()=>apply(change.before),()=>apply(change.after)); } });
 
 const pages = {
   'Material': basePages.Material,
@@ -1757,6 +1757,7 @@ const pages = {
         state.selected.root.worldToLocal(center);
         if (!riggingModule.activeRig) riggingModule.createRig(state.selected.name + ' Rig', 'character');
         try {
+          riggingModule.activeRig.metadata.ownerObjectId=state.selected.id;
           riggingModule.generateBasicCharacterRig(riggingModule.activeRig.id, {height:size.y,width:size.x,depth:size.z,center:[center.x,center.y,center.z],objectName:state.selected.name});
           say('Basic skeleton and control widgets generated. Mesh binding is the next step.');
         } catch (error) { say(error.message); }

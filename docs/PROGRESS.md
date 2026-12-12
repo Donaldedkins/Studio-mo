@@ -2,7 +2,7 @@
 
 ## 2026-12-12 - Live bone viewport picking and bone-only TRS (who: ChatGPT)
 - Branch: `anora-rigging-module-trunk-2026-12-11`; draft PR #4 remains isolated and unmerged.
-- Changed: added a Three.js armature overlay with visible bone bodies and joints, touch ray-picking before scene-object selection in Rigging mode, a bone pivot attached to the existing TRS gizmo, and translation/rotation/scale on the selected bone endpoints. Added a bind-to-selected-scene-object action and behavioural TRS math tests.
+- Changed: added a Three.js armature overlay with visible bone bodies and joints, touch ray-picking before scene-object selection in Rigging mode, a bone pivot attached to the existing TRS gizmo, and translation/rotation/scale on the selected bone endpoints. Kept pivot transforms cumulative during drags so rotation and scale do not reset mid-gesture. Added a bind-to-selected-scene-object action and behavioural TRS math tests.
 - Why: the module previously stored bones but had no live viewport representation or bone picking.
 - Tested: pending CI behaviour, syntax, scope and Android build checks; visual/touch validation on the target phone remains required.
 - Not done / known issues: live weighted mesh deformation, IK/FK solve-to-pose, bone animation channels, imported armature binding and rig project persistence are not yet connected. This is not represented as full rigging completion.

@@ -31,3 +31,13 @@ Fix Filament integration in Anora (Studio-mo).
 
 # How to test
 (fill in)
+
+## Agent continuity documentation checkpoint (2026-12-12)
+- Scope: documentation only. No Anora source, build, release, or feature branches were changed.
+- Added durable recovery and live operation logging requirements to `CLAUDE.md` and `AGENTS.md`; these files must remain identical.
+- Added root `WORKLOG.md` as the chronological, append-only operation journal.
+- Agents must log meaningful actions, touched files, results/errors, tests, commit SHAs, and next steps; update HANDOFF before risky work; push coherent WIP checkpoints promptly; and clearly distinguish pushed work from local-only work.
+- Recovery procedure requires the next agent to read HANDOFF and WORKLOG, inspect branch/tip/PR state, verify the last checkpoint, and resume without redoing completed work.
+- Limitation explicitly documented: local-only/unpushed edits cannot be recovered after a crash or termination.
+- Commits: `8b93ecc6303faf71d2edef50dbf21bd4c477fe34` (CLAUDE.md), `f90b0fa31f7b2d61b25589b7142f33c364803378` (AGENTS.md), `63e3e560693573d1b3b668d437d95eafeb76ab1b` (WORKLOG.md).
+- Next action: verify identical instruction files and confirm PR #5 is still open and unmerged.

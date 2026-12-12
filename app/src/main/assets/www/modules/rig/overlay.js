@@ -92,7 +92,7 @@ export function createOverlay() {
     const state = id => id === selected ? 'selected'
       : rig.ik.some(i => i.influence > 0 && ikChain(rig, i).some(b => b.id === id)) && rig.linked ? 'ik'
       : rig.linked && rig.constraints.some(c => c.bone === id && c.enabled !== false) ? 'constrained' : 'normal';
-    const next = JSON.stringify([rig.display, joints, selected, rig.bones.map(b => [b.id, boneLength(b), b.thickness, state(b.id)]), rig.ik.map(i => [i.id, i.usePole, i.influence > 0]), rig.linked]);
+    const next = JSON.stringify([rig.display, joints, selected, rig.bones.map(b => [b.id, b.thickness, state(b.id)]), rig.ik.map(i => [i.id, i.usePole, i.influence > 0]), rig.linked]);
     if (next !== signature) {
       signature = next;
       clear(bones); clear(handles);
@@ -101,7 +101,8 @@ export function createOverlay() {
         const group = new THREE.Group();
         group.userData.bone = bone.id;
         group.matrixAutoUpdate = false;
-        group.add(...boneParts(bone, rig.display, m.solid, m.line));
+        // Built one unit long and then sized evenly, so it can never look stretched.
+        group.add(...boneParts({ ...bone, head: [0, 0, 0], tail: [0, 1, 0] }, rig.display, m.solid, m.line));
         bones.add(group);
       }
       const handle = (data, colour, radius, solid) => {
@@ -124,14 +125,26 @@ export function createOverlay() {
       }
     }
     updateWidgets(rig, matrices, widgetSelected);
+    // The object may be stretched; bones and handles are placed in the world and kept undistorted.
+    const toBase = base.matrix.clone().invert();
     for (const group of bones.children) {
-      group.matrix.copy(matrices.get(group.userData.bone));
+      const bone = boneById(rig, group.userData.bone), posed = matrices.get(bone.id);
+      const head = new THREE.Vector3().setFromMatrixPosition(posed).applyMatrix4(base.matrix);
+      const y = new THREE.Vector3(0, boneLength(bone), 0).applyMatrix4(posed).applyMatrix4(base.matrix).sub(head);
+      const length = y.length();
+      y.normalize();
+      const x = new THREE.Vector3(1, 0, 0).transformDirection(posed).transformDirection(base.matrix);
+      x.addScaledVector(y, -x.dot(y)).normalize();
+      group.matrix.makeBasis(x, y, x.clone().cross(y)).scale(new THREE.Vector3(length, length, length)).setPosition(head).premultiply(toBase);
       group.matrixWorldNeedsUpdate = true;
     }
     for (const h of handles.children) {
       const d = h.userData;
-      if (d.ik) h.position.fromArray(rig.ik.find(i => i.id === d.ik)[d.part]);
-      else h.position.fromArray(boneById(rig, d.joint)[d.part]);
+      const at = new THREE.Vector3().fromArray(d.ik ? rig.ik.find(i => i.id === d.ik)[d.part] : boneById(rig, d.joint)[d.part]).applyMatrix4(base.matrix);
+      const size = new THREE.Vector3().setFromMatrixScale(base.matrix);
+      h.matrixAutoUpdate = false;
+      h.matrix.makeScale(1, 1, 1).scale(new THREE.Vector3().setScalar(Math.cbrt(size.x * size.y * size.z))).setPosition(at).premultiply(toBase);
+      h.matrixWorldNeedsUpdate = true;
     }
   }
 

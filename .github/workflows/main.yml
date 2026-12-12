@@ -63,6 +63,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/filament-live.test.mjs tests/filament-link.test.mjs tests/ui-theme.test.mjs
       - name: Run Rigging tests
         run: node --experimental-default-type=module --test tests/rig.test.mjs
+      - name: Run Rigging module behaviour tests
+        run: node --experimental-default-type=module --test tests/rigging.test.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

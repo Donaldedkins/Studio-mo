@@ -1,0 +1,23 @@
+{
+  "id": "anora.rigging",
+  "label": "Rigging",
+  "kind": "workspace-mode",
+  "entry": "index.js",
+  "activation": "manual-host-integration-required",
+  "subtabs": [
+    {"id":"overview","label":"Overview"},
+    {"id":"armature","label":"Armature"},
+    {"id":"controllers","label":"Controllers"},
+    {"id":"constraints","label":"Constraints"},
+    {"id":"drivers","label":"Drivers"},
+    {"id":"skinning","label":"Skinning"},
+    {"id":"mechanical","label":"Mechanical"}
+  ],
+  "isolation": {
+    "mayModifyHostEditor": false,
+    "mayModifyRenderers": false,
+    "mayModifyAnimationTimeline": false,
+    "mayModifyProjectStorage": false
+  },
+  "status": "module-foundation-in-progress"
+}

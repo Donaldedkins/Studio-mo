@@ -1,5 +1,10 @@
 # Anora 3D progress log
 
+## 2026-12-12 - Rigging workspace integration repair
+- Started from the signed `anora-trunk` head after Build 314; retained the trunk Gradle versionCode and signing workflow rather than importing conflicting versions from the stale Rigging branch.
+- Ported only the Rigging module, its tests and its workspace registration into `app.js`; added CI execution of Rigging behaviour tests and syntax checks for nested module files.
+- Kept the integration on `anora-rigging-integration-repair-2026-12-12` for CI and APK validation before any trunk release. Rigging UI/data foundations are now exposed in the app; live Three.js pose application, controller viewport picking, skin deformation and project persistence remain explicitly incomplete and must not be described as finished.
+
 The living record of how far the project is. Read it when you arrive; add an entry before you push (see `AGENTS.md`). Newest entry first.
 
 ## 2026-12-12 - live rigging mode (who: Claude)
@@ -9,6 +14,14 @@ The living record of how far the project is. Read it when you arrive; add an ent
 - Tested: `tests/rig.test.mjs`; headless Chromium drive of the real page (bind, IK, gizmo drag, keys, IK to FK, paint/assign/undo, link toggle, save/reopen). No Android device test.
 - Not done / known issues: bones are not drawn while the Filament viewport is active (switch to Anora Original to rig); imported models that bring their own skeleton are not posed or re-weighted; only shapes (with their rigs) are saved in projects; constraints work in bone local space; no vehicle presets, Child Of, Follow Path or Shrinkwrap; GLB export writes the posed shape without a skeleton.
 - Next: phone test, then merge to `anora-trunk` on the owner's approval.
+
+## 2026-12-13 - Blender-style bones and editable controller widgets (who: Claude)
+- Branch: `anora-rigging-live`, now merged with `anora-trunk` 5866e56. Not merged to trunk.
+- Changed: bone shape (balls plus eight-sided body), draw bones onto the mesh, whole-bone move/rotate/scale, uniform pose scale, controller widgets (`modules/rig/widgets.js`) with a 2D drawing window (`draw-modal.js`).
+- Merge decision: the Rigging page now uses `modules/rig/`. The older `modules/rigging/` panels (Overview, Drivers, Mechanical and others) are no longer mounted in `app.js`; their files and tests are kept.
+- Why: owner asked for Blender-like bones and widgets that control bones.
+- Tested: unit tests; headless Chromium with touch at phone size. No Android device test.
+- Not done: Android colour dialog is not used (12 fixed swatches); widget offsets are not keyframed; at 412 CSS px width the top-bar Save button is off screen (header not changed here).
 
 ## Current state (updated 2026-12-12)
 - Branch `anora-filament-live-v2` (from trunk): Filament per-object live sync, smooth shading, rotating HDRI background and live AO; awaiting CI and a phone test. See the 2026-12-12 log entry.

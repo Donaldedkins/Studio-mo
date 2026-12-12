@@ -1700,7 +1700,7 @@ const basePages = {
 };
 const riggingModule = createRiggingModule();
 const riggingWorkspace = createRiggingWorkspaceState();
-const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig, onChange: () => rigViewport.sync() });
+const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig });
 
 const pages = {
   'Material': basePages.Material,

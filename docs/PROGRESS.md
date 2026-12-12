@@ -36,7 +36,7 @@ The living record of how far the project is. Read it when you arrive; add an ent
 
 ### Current Rigging limitations
 - Constraints and wheel drivers are authored/stored in the module but are not yet applied to live Three.js transforms or existing animation curves.
-- Controller wire geometry is generated but not drawn or pickable in the viewport.
+- Controller wire geometry is generated but not drawn or pickable in the viewport. Armature bone overlays and bone-only TRS are now connected to the live viewport; full deformation, IK/FK and bone animation remain pending.
 - Imported armatures/skinned meshes, skinning/weight painting, IK/FK, path constraints, mechanical joint solvers, undo/history, project persistence and on-device verification remain pending.
 
 ### Branch map (as of 2026-12-12)

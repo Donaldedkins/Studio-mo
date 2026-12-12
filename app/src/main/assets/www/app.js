@@ -473,7 +473,8 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!down || down[2] || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
   if (state.tab === 'Rigging' && rigViewport && state.selected) {
     const boneHit = rigViewport.pick(e.clientX, e.clientY);
-    if (boneHit && rigViewport.selectBone(boneHit.boneId)) { ui(); say('Selected bone: ' + boneHit.boneId); return; }
+    if (boneHit?.type === 'controller' && rigViewport.selectController(boneHit.controllerId)) { ui(); say('Selected controller: ' + boneHit.controllerId); return; }
+    if (boneHit?.type === 'bone' && rigViewport.selectBone(boneHit.boneId)) { ui(); say('Selected bone: ' + boneHit.boneId); return; }
   }
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
@@ -1716,7 +1717,7 @@ const basePages = {
 };
 const riggingModule = createRiggingModule();
 const riggingWorkspace = createRiggingWorkspaceState();
-const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig, getRiggingModule: () => riggingModule });
+const rigViewport = createRigViewportAdapter({ THREE, camera, canvas: renderer.domElement, gizmo, getRig: () => riggingModule.activeRig, getRiggingModule: () => riggingModule, onCommit: change => { const apply = value => { const rig=riggingModule.activeRig; if(!rig)return; const item=change.kind==='bone'?rig.bones.get(change.id):rig.controllers.get(change.id); if(!item)return; if(change.kind==='bone'){item.head=value.head.slice();item.tail=value.tail.slice();item.restHead=value.head.slice();item.restTail=value.tail.slice();}else{item.offset=value.offset.slice();item.rotation=value.rotation.slice();item.size=value.size;} rigViewport.sync();rigViewport.updateSkinning(); }; history.push(()=>apply(change.before),()=>apply(change.after)); } });
 
 const pages = {
   'Material': basePages.Material,

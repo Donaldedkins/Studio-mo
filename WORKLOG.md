@@ -19,3 +19,10 @@ Never put secrets, tokens, private keys, or credentials here.
 - Confirmed PR #5 remains open and draft at https://github.com/Donaldedkins/Studio-mo/pull/5. It has not been merged.
 - No APK/build was run; this change is documentation-only.
 - Next action for a future agent: read HANDOFF.md and WORKLOG.md before any repository operation; continue the separately recorded Anora task only after checking its branch and current PR state.
+
+## 2026-12-12 — Governance compression
+- Replaced verbose duplicated rules with a compact, structured protocol; no code/build/release files touched.
+- Added selective log reading, meaningful-milestone logging (not trivial actions), coherent WIP checkpointing, and a compact log schema to reduce context/output tokens while retaining recovery safeguards.
+- `CLAUDE.md` commit: `9d93baf71aff14dae59d14ab43d249775dc9a41c`; `AGENTS.md` commit: `bc7bcd297da4fb588e94d4c62a4dc8978f5d9218`.
+- Verified both instruction files are identical (content SHA `49438c1279635aad10051d23b795886117ab1523`).
+- Next: handoff records this documentation-only checkpoint; PR #5 remains the review path.

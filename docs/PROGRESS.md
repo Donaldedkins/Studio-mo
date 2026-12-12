@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-12 - Android update/install reliability repair
+- Branch: `anora-rigging-module-trunk-2026-12-11`; kept separate from `anora-trunk`. No release published or overwritten.
+- Diagnosis: the Android app used a fixed `versionCode 9` for every APK. Android rejects an update whose versionCode is not higher than the installed package, which explains the repeated need to uninstall. The build workflow also allowed a temporary/cached signing key or newly generated key when the permanent key secret was missing; a different signing certificate also prevents in-place updates. The current source has no in-app APK updater implementation: installs are handled by Android after downloading an APK.
+- Changed `app/build.gradle`: derive versionCode/versionName from the monotonically increasing GitHub Actions run number (minimum code 10), so each CI build can upgrade the previous one.
+- Changed `.github/workflows/main.yml`: require the permanent `ANORA_DEBUG_KEYSTORE_B64` signing identity and fail rather than silently generate/use a different key; verify the APK signature and print package/sdk metadata after assembly. Kept release publication restricted to `anora-trunk`.
+- Verification pending: run the full CI scope/tests/build, confirm the generated APK versionCode is greater than the prior release, and compare the signing certificate to the permanent identity. Device install-over test still required; an APK signed with a legacy key from before the permanent key was introduced may require one final uninstall.
+- Not changed: app features, renderer, storage, manifest, package ID, existing releases or PR merge state.
+
 The living record of how far the project is. Read it when you arrive; add an entry before you push (see `AGENTS.md`). Newest entry first.
 
 ## Current state (updated 2026-12-12)

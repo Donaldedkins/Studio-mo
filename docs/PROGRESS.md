@@ -1,3 +1,10 @@
+## 2026-12-12 - Rig control selection and drag undo (who: ChatGPT)
+- Fixed viewport picking so controller widgets are actually selectable separately from bones.
+- Added undo/redo snapshots for bone and controller TRS drags using Anora's existing history stack. Undo restores the armature overlay and recomputes weighted mesh deformation.
+- Basic generated rig now records its owning scene object for project restoration.
+- Branch remains separate from Claude's Build 331 source.
+- Remaining: continuous IK targets/IK-FK, imported armature retargeting, weight-paint UI, undo for all rig authoring operations, and device verification.
+
 ## 2026-12-12 - Rig save/restore integration (who: ChatGPT)
 - Added serialized rig restoration for bones, controllers, independent controller keyframe channels, constraints, drivers and skin weights.
 - Anora project snapshots now include the active rig. Project restore remaps scene-object and mesh identifiers before restoring skin bindings, then reconnects the rig to the restored scene mesh.

@@ -1761,6 +1761,7 @@ const pages = {
         } catch (error) { say(error.message); }
       },
       bindToSelectedObject: () => { if (!state.selected) return say('Select a character or mesh first'); try { rigViewport.setOwner(state.selected); const result=rigViewport.bindMeshes(); say('Bound '+result.vertexCount+' vertices across '+result.meshCount+' mesh(es). Skin deformation is live.'); } catch(error) { say('Skin bind failed: '+error.message); } },
+      solveIK: (rootId,midId,target,pole) => { const result=rigViewport.solveIK(rootId,midId,target,pole); say(result.reachable?'IK target reached.':'IK target clamped to limb reach.'); return result; },
       frame: Math.round(time.t * time.fps),
       onChange: () => ui(),
     });

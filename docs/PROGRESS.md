@@ -1,5 +1,10 @@
 # Anora 3D progress log
 
+## 2026-12-12 - Rigging workspace integration repair
+- Started from the signed `anora-trunk` head after Build 314; retained the trunk Gradle versionCode and signing workflow rather than importing conflicting versions from the stale Rigging branch.
+- Ported only the Rigging module, its tests and its workspace registration into `app.js`; added CI execution of Rigging behaviour tests and syntax checks for nested module files.
+- Kept the integration on `anora-rigging-integration-repair-2026-12-12` for CI and APK validation before any trunk release. Rigging UI/data foundations are now exposed in the app; live Three.js pose application, controller viewport picking, skin deformation and project persistence remain explicitly incomplete and must not be described as finished.
+
 The living record of how far the project is. Read it when you arrive; add an entry before you push (see `AGENTS.md`). Newest entry first.
 
 ## Current state (updated 2026-12-12)

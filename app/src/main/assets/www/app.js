@@ -22,6 +22,9 @@ import { bytesToBase64, flipRows, rgbaToBottomUpBase64 } from './modules/frames.
 import { liveName, objectSignature } from './modules/filament-live.js';
 import { createFilamentLink, textureCapFor } from './modules/filament-link.js';
 import './modules/ui-theme.js';
+import { createRiggingModule } from './modules/rigging/index.js';
+import { createRiggingWorkspaceState } from './modules/rigging/ui/workspace.js';
+import { renderRiggingPanel } from './modules/rigging/ui/panel.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
 const $ = id => document.getElementById(id);
@@ -1704,6 +1707,9 @@ const basePages = {
     note('Save project stores editable primitive meshes and scene transforms in an Anora project file. Imported models and video assets should also be exported separately as GLB or source media.');
   },
 };
+const riggingModule = createRiggingModule();
+const riggingWorkspace = createRiggingWorkspaceState();
+
 const pages = {
   'Material': basePages.Material,
   'Solid': function() {
@@ -1727,18 +1733,12 @@ const pages = {
     note('Use Edit / Modelling for the available polygon selection, extrusion, inset, bevel, loop cut and subdivision tools.');
   },
   'Rigging': function() {
-    title('Character rigging');
-    const o = state.selected;
-    if (!o) return note('Select or import a character model. Rigging controls will appear here as the armature editor is implemented.');
-    const bones = [];
-    o.root.traverse(x => { if (x.isBone) bones.push(x); });
-    title('Armature');
-    note(bones.length ? bones.length + ' imported bones detected.' : 'No armature bones detected on the selected object.');
-    if (o.clips.length) {
-      title('Imported motion clips');
-      choose(o.clips.map((c,i)=>[i,c.name||'Clip '+(i+1)]),o.clip,v=>{o.clip=+v;o.mixer?.stopAllAction();o.mixer?.clipAction(o.clips[o.clip]).play();});
-    }
-    note('IK/FK controls, bone creation, skin weighting and pose editing are not yet implemented.');
+    renderRiggingPanel(panel, riggingModule, riggingWorkspace, {
+      objects,
+      selected: state.selected,
+      frame: Math.round(time.t * time.fps),
+      onChange: () => ui(),
+    });
   },
   'Motion Tracking': function() {
     title('Camera tracking');

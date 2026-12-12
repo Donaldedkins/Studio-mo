@@ -213,3 +213,19 @@ test('linear blend skinning applies weighted bone transforms and preserves unwei
   ]));
   assert.deepEqual(half,[1,1,0]);
 });
+
+
+test('serialized rigs restore bones, controller channels and skin bindings', () => {
+  const source=createRiggingModule(),rig=source.createRig('Persisted');
+  const root=source.addBone(rig.id,{name:'Root',head:[0,0,0],tail:[0,1,0]});
+  const control=source.addController(rig.id,{boneId:root.id,shape:ControllerShape.CIRCLE});
+  control.offset=[1,0,0];source.keyframeController(rig.id,control.id,12);
+  source.bindMeshWeights(rig.id,'old-owner:old-mesh',[0,0,0,0,1,0]);
+  const serialized=source.serialize(rig.id);
+  const restored=createRiggingModule();
+  const rig2=restored.restoreSerialized(serialized,new Map([['old-owner:old-mesh','new-owner:new-mesh']]));
+  assert.equal(rig2.name,'Persisted');
+  assert.equal(rig2.bones.size,1);
+  assert.equal(rig2.controllers.get(control.id).keyframes.location[0].frame,12);
+  assert.equal(restored.getSkinBinding(rig2.id,'new-owner:new-mesh').vertexCount,2);
+});

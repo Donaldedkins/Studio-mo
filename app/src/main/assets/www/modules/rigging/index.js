@@ -520,6 +520,46 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     return requireRig(rigId).dependencyGraph;
   }
 
+
+  function restoreSerialized(data, meshIdMap = new Map()) {
+    state.rigs.clear();
+    state.activeRigId = null;
+    if (data == null) { notify('rigs-restored', { rigId: null }); return null; }
+    if (!data || !Array.isArray(data.bones) || !Array.isArray(data.controllers) || !profiles.has(data.profile)) {
+      throw new TypeError('Invalid serialized rig data');
+    }
+    const bones = new Map(data.bones.map(source => {
+      const bone = { ...source, head: vector3(source.head), tail: vector3(source.tail) };
+      if (source.restHead) bone.restHead = vector3(source.restHead);
+      if (source.restTail) bone.restTail = vector3(source.restTail);
+      return [bone.id, bone];
+    }));
+    hierarchyOrder(bones);
+    const controllers = new Map(data.controllers.map(source => [source.id, {
+      ...source,
+      offset: vector3(source.offset), rotation: vector3(source.rotation),
+      baseOffset: vector3(source.baseOffset || source.offset),
+      baseRotation: vector3(source.baseRotation || source.rotation),
+      keyframes: JSON.parse(JSON.stringify(source.keyframes || { location: [], rotation: [], scale: [] })),
+    }]));
+    const skinBindings = new Map((data.skinBindings || []).map(source => {
+      const meshId = meshIdMap instanceof Map ? (meshIdMap.get(source.meshId) || source.meshId) : (meshIdMap[source.meshId] || source.meshId);
+      const weights = new Map((source.weights || []).map(group => [group.boneId, new Float32Array(group.values)]));
+      return [meshId, { meshId, vertexCount: source.vertexCount, positions: Array.from(source.positions || []), weights }];
+    }));
+    const rig = {
+      id: String(data.id || makeId('rig')), name: String(data.name || 'Rig'), profile: data.profile,
+      bones, controllers, constraints: JSON.parse(JSON.stringify(data.constraints || [])),
+      drivers: JSON.parse(JSON.stringify(data.drivers || [])), skinBindings,
+      metadata: { ...(data.metadata || {}), schemaVersion: RIGGING_MODULE_VERSION },
+      dependencyGraph: new DependencyGraph(),
+    };
+    state.rigs.set(rig.id, rig);
+    state.activeRigId = rig.id;
+    notify('rig-restored', { rigId: rig.id, boneCount: bones.size, controllerCount: controllers.size, skinBindingCount: skinBindings.size });
+    return rig;
+  }
+
   function serialize(rigId = state.activeRigId) {
     const rig = requireRig(rigId);
     return {
@@ -541,7 +581,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     addConstraint, updateConstraint, removeConstraint, addDriver,
     addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver,
     bindMeshWeights, paintMeshWeights, normalizeMeshWeights, getMeshWeights, getSkinBinding, solveTwoBoneIK,
-    evaluateConstraints, evaluatePropertyDriver, getDependencyGraph, getConstraintImplementationStatus, serialize,
+    evaluateConstraints, evaluatePropertyDriver, getDependencyGraph, getConstraintImplementationStatus, serialize, restoreSerialized,
     wheelRotationFromDistance, evaluateWheelRollContribution, sampleDriverChannel,
     get activeRig() { return getRig(); },
     // Deliberately false until evaluators, UI, render exclusion and integration tests land.

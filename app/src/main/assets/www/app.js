@@ -1947,6 +1947,7 @@ async function saveAnoraProject(download=true) {
 function restoreProject(data) {
   if (!data || data.format!=='anora-project' || !Array.isArray(data.objects)) throw new Error('This is not a valid Anora project file');
   for (const o of [...objects]) detach(o);
+  rigViewport.setOwner(null);riggingModule.restoreSerialized(null);
   renderCameraId=null;activeViewportCameraId=null;cameraBookmark=null;
   history.done.length=0; history.undone.length=0;
   const restored = [];
@@ -1972,8 +1973,24 @@ function restoreProject(data) {
   if(!cameraObjects().length)createCamera('Camera');
   if(!restored.some(o=>o.kind==='prim'))restored.push(primitive('Cube'));
   restoreTracks(data.animation, idMap);
+  if(data.rigging){
+    const serialized=data.rigging,meshIdMap=new Map();
+    const bindings=serialized.skinBindings||[],meshIndexes=new Map();
+    for(const binding of bindings){
+      const split=binding.meshId.indexOf(':'),oldOwnerId=split<0?String(serialized.metadata?.ownerObjectId||''):binding.meshId.slice(0,split);
+      const newOwnerId=idMap.get(oldOwnerId),ownerObject=restored.find(o=>o.id===newOwnerId);
+      if(!ownerObject)continue;
+      const index=meshIndexes.get(oldOwnerId)||0,meshes=[];ownerObject.root.traverse(n=>{if(n.isMesh&&n.geometry?.attributes?.position)meshes.push(n);});
+      if(meshes[index])meshIdMap.set(binding.meshId,String(ownerObject.id)+':'+meshes[index].uuid);
+      meshIndexes.set(oldOwnerId,index+1);
+    }
+    riggingModule.restoreSerialized(serialized,meshIdMap);
+    const oldOwner=serialized.metadata?.ownerObjectId,newOwnerId=idMap.get(String(oldOwner));
+    const rigOwner=restored.find(o=>o.id===newOwnerId)||restored[0];
+    if(rigOwner){select(rigOwner);rigViewport.restoreBindings();}
+  }
   history.done.length=0; history.undone.length=0;
-  select(restored[0]); applyTime(); applySettings(); editorView(); say('Opened '+state.projectName);
+  if(!state.selected)select(restored[0]); applyTime(); applySettings(); editorView(); say('Opened '+state.projectName);
 }
 function renderRecentProjects() {
   const host=$('recentProjects'); host.replaceChildren();
@@ -1992,6 +2009,7 @@ function newAnoraProject() {
   // Avoid native prompt(): Android WebView may not provide a JavaScript dialog handler.
   // Keep the dedicated scene camera; clear only user-created content.
   for (const o of [...objects]) if (o.kind !== 'camera') detach(o);
+  rigViewport.setOwner(null);riggingModule.restoreSerialized(null);
   history.done.length=0; history.undone.length=0;
   restoreTracks({});
   time.t=0;time.frames=120;

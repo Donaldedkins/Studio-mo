@@ -124,6 +124,23 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   }
   sync();return {meshCount:meshes.length,vertexCount:total};
  }
+
+ function restoreBindings(){
+  const rig=getRig(),api=getRiggingModule?.();
+  if(!owner||!rig||!api)return 0;
+  owner.root.updateMatrixWorld(true);
+  let restored=0;
+  owner.root.traverse(mesh=>{
+   if(!mesh.isMesh||!mesh.geometry?.attributes?.position)return;
+   const meshId=String(owner.id)+':'+mesh.uuid;
+   const binding=api.getSkinBinding(rig.id,meshId),weights=api.getMeshWeights(rig.id,meshId);
+   if(!binding||!weights)return;
+   const influences=Array.from({length:binding.vertexCount},(_,i)=>[...weights].filter(([,values])=>values[i]>0).map(([boneId,values])=>[boneId,values[i]]));
+   skinMeshes.set(meshId,{mesh,owner,binding,influences});restored++;
+  });
+  updateSkinning();return restored;
+ }
+
  function updateSkinning(){
   const rig=getRig(),api=getRiggingModule?.();
   if(!owner||!rig||!api||!skinMeshes.size)return 0;
@@ -248,7 +265,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   draw();updateSkinning();
  });
  return Object.freeze({
-  setOwner,sync,pick,selectBone,selectController,bindMeshes,updateSkinning,solveIK,
+  setOwner,sync,pick,selectBone,selectController,bindMeshes,restoreBindings,updateSkinning,solveIK,
   getSelectedBone:()=>selectedKind==='bone'?getRig()?.bones.get(selected)||null:null,
   getSelectedController:()=>selectedKind==='controller'?getRig()?.controllers.get(selected)||null:null,
   getSelectedType:()=>selectedKind,

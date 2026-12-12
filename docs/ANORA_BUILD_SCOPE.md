@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-12): live rigging mode
+Requested by the owner on 2026-12-12: non-renderable bones with solid/wire appearances, working rigging, FK/IK and weight mapping, a constraint sub-mode that can be linked or unlinked, and simple bone shapes. New code: `modules/rig/` (plus `evaluator.js` and `geometry.js` carried over from the unmerged rigging branch). `app.js` edits are hooks only; the workflow runs `tests/rig.test.mjs`. No new paths outside the allowlist.
+
 ## Current task (2026-12-11): modern UI and Filament upgrade
 Requested by the owner on 2026-12-10/11 ("a new upgrade build with a more modern UI with smooth UI animations", Filament as smooth as the glTF viewer). New prefix allowed: `app/src/main/java/com/studio/m0/render/` (new `IblBuilder.java`). Also edited from the allowlist: `FilamentRenderer.java`, `FilamentSceneBridge.java`, `app.js`, the workflow (new tests), the checker. New modules: `modules/filament-live.js`, `modules/ui-theme.js`. Nothing in `mesh.js`, `editor.js`, the manifest or resources changed. Branch builds and tests only; releases still come from `anora-trunk` after approval.
 

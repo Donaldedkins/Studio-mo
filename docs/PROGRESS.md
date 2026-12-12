@@ -2,6 +2,14 @@
 
 The living record of how far the project is. Read it when you arrive; add an entry before you push (see `AGENTS.md`). Newest entry first.
 
+## 2026-12-12 - live rigging mode (who: Claude)
+- Branch: `anora-rigging-live` (from `anora-trunk`, plus the upgrade-signing commit cb23ed9). Not merged.
+- Changed: new `modules/rig/` (core, skin, overlay, mode); Rigging page replaced; hooks in `app.js` for tap, keys, save/load, duplicate and the viewport overlay.
+- Why: owner asked for working rigging, weight mapping, FK/IK, a linkable constraint sub-mode, bone shapes and non-renderable rig objects.
+- Tested: `tests/rig.test.mjs`; headless Chromium drive of the real page (bind, IK, gizmo drag, keys, IK to FK, paint/assign/undo, link toggle, save/reopen). No Android device test.
+- Not done / known issues: bones are not drawn while the Filament viewport is active (switch to Anora Original to rig); imported models that bring their own skeleton are not posed or re-weighted; only shapes (with their rigs) are saved in projects; constraints work in bone local space; no vehicle presets, Child Of, Follow Path or Shrinkwrap; GLB export writes the posed shape without a skeleton.
+- Next: phone test, then merge to `anora-trunk` on the owner's approval.
+
 ## Current state (updated 2026-12-12)
 - Branch `anora-filament-live-v2` (from trunk): Filament per-object live sync, smooth shading, rotating HDRI background and live AO; awaiting CI and a phone test. See the 2026-12-12 log entry.
 - Branch `anora-storage-and-modules` (not yet merged, not yet tested on a device): projects now save as files in private app storage instead of WebView `localStorage`; old saved projects migrate automatically on first launch; first two modules (`modules/storage.js`, `modules/frames.js`) split out of `app.js`.

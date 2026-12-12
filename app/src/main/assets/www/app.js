@@ -22,6 +22,7 @@ import { bytesToBase64, flipRows, rgbaToBottomUpBase64 } from './modules/frames.
 import { liveName, objectSignature } from './modules/filament-live.js';
 import { createFilamentLink, textureCapFor } from './modules/filament-link.js';
 import './modules/ui-theme.js';
+import { createRigMode } from './modules/rig/mode.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
 const $ = id => document.getElementById(id);
@@ -301,7 +302,9 @@ function duplicate(o) {
   mesh.position.copy(o.root.position).x += 0.8;
   mesh.quaternion.copy(o.root.quaternion);
   mesh.scale.copy(o.root.scale);
-  Object.assign(add(mesh, 'prim', 'Copy'), { mesh: data, faceOfTri });
+  const copy = add(mesh, 'prim', 'Copy');
+  Object.assign(copy, { mesh: data, faceOfTri });
+  rigMode.load(copy, rigMode.save(o));
   ui();
 }
 
@@ -447,6 +450,15 @@ function booleanWith(otherId, op) {
   ui();
 }
 
+const rigMode = createRigMode({ camera, canvas: renderer.domElement, orbit, objects, state, history, say, ui: () => ui(), keysChanged: () => drawTimeline() });
+rigMode.setDetailHook(o => {
+  const before = M.clone(o.mesh), after = M.clone(o.mesh);
+  M.subdivide(after, new Set(after.f.map((_, i) => i)));
+  const set = data => () => { o.mesh = M.clone(data); rebuild(o); ui(); };
+  o.mesh = after; rebuild(o);
+  history.push(set(before), set(after));
+});
+
 // Undo for moving whole objects.
 let moved = null;
 gizmo.addEventListener('dragging-changed', e => {
@@ -466,6 +478,7 @@ let down = null, emptyTap = 0;
 renderer.domElement.addEventListener('pointerdown', e => down = e.isPrimary ? [e.clientX, e.clientY, gizmo.axis] : null);
 renderer.domElement.addEventListener('pointerup', e => {
   if (!down || down[2] || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+  if (rigMode.tap(e)) return;
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
   const hit = ray.intersectObjects(objects.filter(o => o.root.visible).map(o => o.root), true)[0];
@@ -599,6 +612,7 @@ function setTransformMode(mode) {
   }
 }
 function addKey() {
+  if (rigMode.addKey(time.t)) return;
   const owner = ownerId();
   if (!owner) return say('Select an object, or set Key target to camera or light');
   const before=JSON.stringify(tracks[owner]||{});
@@ -621,6 +635,7 @@ function addKey() {
 }
 let selectedTimelineKey = null;
 function deleteSelectedTimelineKey() {
+  if (!selectedTimelineKey && rigMode.deleteKey(time.t, 0.5 / time.fps)) return;
   if (!selectedTimelineKey) return deleteKeyHere();
   const {owner,channel,key} = selectedTimelineKey;
   const list = tracks[owner]?.[channel];
@@ -689,6 +704,7 @@ function applyTime() {
       }
     } else for (const c in set) writeChannel(owner, c, evaluate(set[c], time.t));
   }
+  rigMode.applyTime(time.t);
   followActiveCamera();
   updateMotionPath();
   for (const o of objects) {
@@ -776,6 +792,11 @@ function drawTimeline(){
         lane.append(mark);count++;
       }
     }
+  }
+  for(const t of rigMode.keyTimes()){
+    const mark=document.createElement('button');mark.className='keytick';mark.title='Pose key · frame '+Math.round(t*time.fps);
+    mark.style.left=(Math.max(0,Math.min(1,t/total))*100)+'%';mark.onclick=()=>{selectedTimelineKey=null;setTime(t);};
+    lane.append(mark);count++;
   }
   if(count)strip.append(lane);
   else{const empty=document.createElement('span');empty.textContent='No '+activeKeyGroup+' keys';empty.style.cssText='color:#8290a2;padding:1px 5px;font-size:9px';strip.append(empty);}
@@ -952,6 +973,7 @@ function renderFrame() {
   syncCameraObject();
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
+  if (!busy) rigMode.draw(renderer);
 }
 function filamentViewportBounds() {
   if (!window.AndroidFilament) return;
@@ -1727,18 +1749,12 @@ const pages = {
     note('Use Edit / Modelling for the available polygon selection, extrusion, inset, bevel, loop cut and subdivision tools.');
   },
   'Rigging': function() {
-    title('Character rigging');
+    rigMode.page({ title, note, button, toggle, slider, choose });
     const o = state.selected;
-    if (!o) return note('Select or import a character model. Rigging controls will appear here as the armature editor is implemented.');
-    const bones = [];
-    o.root.traverse(x => { if (x.isBone) bones.push(x); });
-    title('Armature');
-    note(bones.length ? bones.length + ' imported bones detected.' : 'No armature bones detected on the selected object.');
-    if (o.clips.length) {
+    if (o?.clips.length) {
       title('Imported motion clips');
       choose(o.clips.map((c,i)=>[i,c.name||'Clip '+(i+1)]),o.clip,v=>{o.clip=+v;o.mixer?.stopAllAction();o.mixer?.clipAction(o.clips[o.clip]).play();});
     }
-    note('IK/FK controls, bone creation, skin weighting and pose editing are not yet implemented.');
   },
   'Motion Tracking': function() {
     title('Camera tracking');
@@ -1856,6 +1872,8 @@ function ui() {
   $('modeSelect').value=state.tab;
   for(const b of $('quickModes').children)b.classList.toggle('on',b.dataset.quick===state.tab);
   pages[state.tab]();
+  if (rigMode.sync()) gizmo.detach();
+  else if (!gizmo.object && state.selected?.root.visible && !editor.o) gizmo.attach(state.selected.root);
   renderScenePanel();
   panel.scrollTop = scroll;
   document.body.classList.toggle('nopanel', panel.hidden);
@@ -1899,7 +1917,7 @@ function projectSnapshot() {
     objects:objects.filter(o=>(o.kind==='prim'&&o.mesh)||o.kind==='camera').map(o=>o.kind==='camera'?({
       kind:'camera',id:o.id,name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
     }):({
-      kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),
+      kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),
       position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
       material: {color:o.root.material.color?.getHex?.() ?? 0xc8c8c8,roughness:o.root.material.roughness ?? .4,metalness:o.root.material.metalness ?? 0}
     }))
@@ -1936,6 +1954,7 @@ function restoreProject(data) {
     o.root.position.fromArray(item.position||[0,0,0]);
     o.root.rotation.fromArray(item.rotation||[0,0,0]);
     o.root.scale.fromArray(item.scale||[1,1,1]);
+    rigMode.load(o,item.rig);
     restored.push(o);
   }
   if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});}
@@ -2010,6 +2029,7 @@ window.anoraHandleBack=()=>{if(!state.home){homeView('main');return true;}return
 for (const b of $('tsr').children) b.onclick = () => {
   if (!b.dataset.mode) return addKey();
   gizmo.setMode(b.dataset.mode);
+  rigMode.setGizmoMode(b.dataset.mode);
   ui();
 };
 $('undo').onclick = undo;
@@ -2077,4 +2097,4 @@ renderer.setAnimationLoop(now => {
   orbit.update();syncCameraObject();renderFrame();
 });
 builtinEnvironment('studio').catch(e => say('Studio environment unavailable; using default lighting.'));
-window.studio = { objects, state, time, tracks, cam, select, primitive, booleanWith, addKey, setTime, undo, redo, editor, gizmo, camera, history, M };
+window.studio = { rigMode, objects, state, time, tracks, cam, select, primitive, booleanWith, addKey, setTime, undo, redo, editor, gizmo, camera, history, M };

@@ -40,4 +40,5 @@ Fix Filament integration in Anora (Studio-mo).
 - Recovery procedure requires the next agent to read HANDOFF and WORKLOG, inspect branch/tip/PR state, verify the last checkpoint, and resume without redoing completed work.
 - Limitation explicitly documented: local-only/unpushed edits cannot be recovered after a crash or termination.
 - Commits: `8b93ecc6303faf71d2edef50dbf21bd4c477fe34` (CLAUDE.md), `f90b0fa31f7b2d61b25589b7142f33c364803378` (AGENTS.md), `63e3e560693573d1b3b668d437d95eafeb76ab1b` (WORKLOG.md).
-- Next action: verify identical instruction files and confirm PR #5 is still open and unmerged.
+- Verification complete: `CLAUDE.md` and `AGENTS.md` are identical; `WORKLOG.md` and this handoff are present; PR #5 remains open/draft and unmerged.
+- Next action for the next agent: read this file and `WORKLOG.md`, then inspect the task-specific branch and open PRs before resuming any Anora work.

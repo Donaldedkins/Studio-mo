@@ -132,7 +132,8 @@ function renderFinalFrame(width,height){
  applySettings();
  const {camera:renderCam}=prepareRenderCamera(width,height),hidden=[];
  for(const o of cameraObjects()){hidden.push([o.root,o.root.visible]);o.root.visible=false;}
- try{renderer.render(scene,renderCam);}finally{hidden.forEach(([root,visible])=>root.visible=visible);}
+ rigViewport?.setVisible(false);
+ try{renderer.render(scene,renderCam);}finally{hidden.forEach(([root,visible])=>root.visible=visible);rigViewport?.setVisible(true);}
 }
 
 const sun = new THREE.DirectionalLight(0xffffff, 2);

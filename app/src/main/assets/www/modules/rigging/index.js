@@ -8,9 +8,8 @@ import { computeAutomaticWeights, normalizeWeightMap, paintWeights } from './ski
 /**
  * Anora Rigging module boundary and data-model foundation.
  *
- * This package is intentionally dormant until the host editor explicitly integrates it.
- * It owns rig data and safe authoring operations; it does not mutate app.js, renderers,
- * project storage, the existing animation timeline, or the live editor UI.
+ * Rig data and authoring operations live here; the host editor supplies viewport, timeline
+ * evaluation, undo history and project serialization adapters. Rendering remains host-owned.
  */
 export const RIGGING_MODULE_VERSION = 1;
 

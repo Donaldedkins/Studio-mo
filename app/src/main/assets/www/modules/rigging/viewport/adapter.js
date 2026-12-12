@@ -1,4 +1,6 @@
-/** Live armature overlays, bone picking and bone-only TRS. */
+import { createControllerGeometry } from '../controllers/geometry.js';
+
+/** Live armature overlays, Blender-style octahedral bones, controller picking and TRS. */
 const vec=(T,a)=>new T.Vector3(a[0],a[1],a[2]), arr=v=>[v.x,v.y,v.z];
 export function transformBoneEndpoints(T,head,tail,mode,before,after){
  const h=vec(T,head),t=vec(T,tail);
@@ -7,27 +9,146 @@ export function transformBoneEndpoints(T,head,tail,mode,before,after){
  else if(mode==='scale'){t.sub(h).multiply(after.scale.clone().divide(before.scale)).add(h);}
  return {head:arr(h),tail:arr(t)};
 }
+function octahedronGeometry(THREE,length,radius){
+ const mid=length*.5;
+ const p=[
+  0,0,0, 0,length,0,
+  radius,mid,0, 0,mid,radius,
+  -radius,mid,0, 0,mid,-radius
+ ];
+ const index=[
+  0,2,3, 0,3,4, 0,4,5, 0,5,2,
+  1,3,2, 1,4,3, 1,5,4, 1,2,5
+ ];
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+ g.setIndex(index);g.computeVertexNormals();return g;
+}
+function rotateEuler(THREE,v,e){
+ const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(e[0]||0,e[1]||0,e[2]||0,'XYZ'));
+ return v.applyQuaternion(q);
+}
 export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onChange}){
- const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let owner=null,group=null,pivot=null,selected=null,drag=null;
- const mat=c=>new THREE.MeshBasicMaterial({color:c,depthTest:false,depthWrite:false});
- const normal=mat(0xd5d9e2),control=mat(0x65c9ff),active=mat(0xffa329);
- function clear(){if(group){group.traverse(n=>n.geometry?.dispose());group.removeFromParent();}group=null;pivot=null;}
- function setOwner(o){if(owner===o){sync();return;}if(gizmo.object===pivot)gizmo.detach();clear();owner=o||null;selected=null;if(owner){group=new THREE.Group();group.name='Anora Rigging Overlay';group.userData.helper=true;owner.root.add(group);}sync();}
- function draw(){
-  if(!group)return;for(const n of [...group.children])if(n!==pivot){n.traverse(x=>x.geometry?.dispose());group.remove(n);}
-  const rig=getRig();if(!rig)return;
-  for(const b of rig.bones.values()){
-   const h=vec(THREE,b.head),t=vec(THREE,b.tail),d=t.clone().sub(h),len=Math.max(d.length(),.001),r=Math.max(.018,Math.min(.06,len*.07)),m=b.id===selected?active:(b.role==='control'?control:normal);
-   const g=new THREE.Group();g.userData.boneId=b.id;g.userData.helper=true;
-   const body=new THREE.Mesh(new THREE.CylinderGeometry(r*.55,r,len*.82,6),m);body.position.copy(h).add(t).multiplyScalar(.5);body.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());body.userData.boneId=b.id;body.userData.helper=true;body.renderOrder=10000;g.add(body);
-   const sphere=new THREE.SphereGeometry(r*1.25,8,6);for(const p of [h,t]){const j=new THREE.Mesh(sphere,m);j.position.copy(p);j.userData.boneId=b.id;j.userData.helper=true;j.renderOrder=10001;g.add(j);}group.add(g);
-  }
-  if(pivot&&selected&&!drag){const b=rig.bones.get(selected);if(b)pivot.position.copy(vec(THREE,b.head));}
+ const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();
+ let owner=null,group=null,pivot=null,selected=null,selectedKind=null,drag=null;
+ const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.7,metalness:0,side:THREE.DoubleSide,depthTest:false,depthWrite:false});
+ const normal=mat(0xcbd2dc),active=mat(0xffa329),control=mat(0x69c8ff);
+ const controllerMaterials=new Map();
+ const controllerMaterial=c=>{if(!controllerMaterials.has(c))controllerMaterials.set(c,new THREE.LineBasicMaterial({color:c,depthTest:false,depthWrite:false,transparent:true}));return controllerMaterials.get(c);};
+ function clear(){if(group){group.traverse(n=>{if(n.geometry)n.geometry.dispose();});group.removeFromParent();}group=null;pivot=null;}
+ function setOwner(o){
+  if(owner===o){sync();return;}
+  if(gizmo.object===pivot)gizmo.detach();clear();owner=o||null;selected=null;selectedKind=null;
+  if(owner){group=new THREE.Group();group.name='Anora Rigging Viewport Overlays';group.userData.helper=true;owner.root.add(group);}
+  sync();
  }
- function sync(){if(!group)return;const rig=getRig();if(pivot&&gizmo.object===pivot)gizmo.detach();draw();if(selected&&rig?.bones.has(selected)){if(!pivot){pivot=new THREE.Object3D();pivot.name='Anora Bone TRS Pivot';pivot.userData.helper=true;group.add(pivot);}const b=rig.bones.get(selected);pivot.position.copy(vec(THREE,b.head));pivot.quaternion.identity();pivot.scale.set(1,1,1);gizmo.attach(pivot);}}
- function pick(x,y){if(!group||!group.visible)return null;const r=canvas.getBoundingClientRect();pointer.set((x-r.left)/r.width*2-1,-((y-r.top)/r.height)*2+1);ray.setFromCamera(pointer,camera);const hits=ray.intersectObject(group,true).filter(h=>h.object.userData.boneId);return hits.length?{boneId:hits[0].object.userData.boneId,distance:hits[0].distance}:null;}
- function selectBone(id){if(!getRig()?.bones.has(id))return false;selected=id;sync();return true;}
- gizmo.addEventListener('dragging-changed',e=>{if(e.value&&pivot&&gizmo.object===pivot&&selected){const b=getRig()?.bones.get(selected);if(b)drag={head:b.head.slice(),tail:b.tail.slice(),position:pivot.position.clone(),quaternion:pivot.quaternion.clone(),scale:pivot.scale.clone()};}else if(!e.value&&drag){drag=null;sync();}});
- gizmo.addEventListener('objectChange',()=>{if(!drag||!pivot||!selected||gizmo.object!==pivot)return;const b=getRig()?.bones.get(selected);if(!b)return;const n=transformBoneEndpoints(THREE,drag.head,drag.tail,gizmo.getMode?gizmo.getMode():gizmo.mode,drag,{position:pivot.position.clone(),quaternion:pivot.quaternion.clone(),scale:pivot.scale.clone()});b.head=n.head;b.tail=n.tail;draw();onChange?.(b);});
- return Object.freeze({setOwner,sync,pick,selectBone,getSelectedBone:()=>getRig()?.bones.get(selected)||null,setVisible(v){if(group)group.visible=!!v;},getOwner:()=>owner});
+ function transformedBone(b,rig){
+  const c=[...rig.controllers.values()].find(x=>x.boneId===b.id);
+  const rh=b.restHead||b.head,rt=b.restTail||b.tail;
+  const head=vec(THREE,rh),direction=vec(THREE,rt).sub(head);
+  if(c){
+   head.add(vec(THREE,c.offset||[0,0,0]));
+   direction.multiplyScalar(Number(c.size)||1);
+   rotateEuler(THREE,direction,c.rotation||[0,0,0]);
+  }
+  return {head,tail:head.clone().add(direction)};
+ }
+ function makeBoneMesh(b,rig){
+  const {head,tail}=transformedBone(b,rig),d=tail.clone().sub(head),length=Math.max(d.length(),.001);
+  const radius=Math.max(.012,Math.min(.09,length*.12));
+  const geometry=octahedronGeometry(THREE,length,radius);
+  const material=b.id===selected&&selectedKind==='bone'?active:(b.role==='control'?control:normal);
+  const mesh=new THREE.Mesh(geometry,material);
+  mesh.position.copy(head);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());
+  mesh.userData.boneId=b.id;mesh.userData.helper=true;mesh.renderOrder=10000;
+  return mesh;
+ }
+ function makeController(c,rig){
+  const b=rig.bones.get(c.boneId);if(!b||c.visible===false)return null;
+  const {head}=transformedBone(b,rig);
+  const root=new THREE.Group();root.name='Rig controller '+(c.name||c.id);
+  root.position.copy(head).add(vec(THREE,c.offset||[0,0,0]));
+  root.rotation.set(...(c.rotation||[0,0,0]));
+  const s=Number(c.size)||1;root.scale.setScalar(s);
+  root.userData.controllerId=c.id;root.userData.helper=true;
+  const paths=createControllerGeometry(c.shape,{size:1,offset:[0,0,0],points:c.customCurve});
+  for(const path of paths){
+   const points=path.map(p=>vec(THREE,p));
+   const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),controllerMaterial(c.id===selected&&selectedKind==='controller'?'#ff9f43':(c.color||'#69c8ff')));
+   line.userData.controllerId=c.id;line.userData.helper=true;line.renderOrder=10002;root.add(line);
+  }
+  return root;
+ }
+ function draw(){
+  if(!group)return;
+  for(const n of [...group.children])if(n!==pivot){n.traverse(x=>{if(x.geometry)x.geometry.dispose();});group.remove(n);}
+  const rig=getRig();if(!rig)return;
+  for(const b of rig.bones.values())group.add(makeBoneMesh(b,rig));
+  for(const c of rig.controllers.values()){const widget=makeController(c,rig);if(widget)group.add(widget);}
+ }
+ function attachPivot(){
+  if(gizmo.object===pivot)gizmo.detach();
+  if(!selected||!selectedKind)return;
+  const rig=getRig();if(!rig)return;
+  if(!pivot){pivot=new THREE.Object3D();pivot.name='Anora Rig TRS Pivot';pivot.userData.helper=true;group.add(pivot);}
+  if(selectedKind==='bone'){
+   const b=rig.bones.get(selected);if(!b)return;
+   const {head}=transformedBone(b,rig);pivot.position.copy(head);pivot.rotation.set(0,0,0);pivot.scale.set(1,1,1);
+  }else{
+   const c=rig.controllers.get(selected),b=c&&rig.bones.get(c.boneId);if(!c||!b)return;
+   const {head}=transformedBone(b,rig);pivot.position.copy(head).add(vec(THREE,c.offset||[0,0,0]));
+   pivot.rotation.set(...(c.rotation||[0,0,0]));pivot.scale.setScalar(Number(c.size)||1);
+  }
+  gizmo.attach(pivot);
+ }
+ function sync(){if(!group)return;draw();attachPivot();}
+ function pick(x,y){
+  if(!group||!group.visible)return null;
+  const r=canvas.getBoundingClientRect();
+  pointer.set((x-r.left)/r.width*2-1,-((y-r.top)/r.height)*2+1);
+  ray.setFromCamera(pointer,camera);
+  const hits=ray.intersectObject(group,true).filter(h=>h.object.userData.boneId||h.object.userData.controllerId);
+  if(!hits.length)return null;
+  const hit=hits[0];
+  return hit.object.userData.controllerId?{type:'controller',controllerId:hit.object.userData.controllerId,distance:hit.distance}:{type:'bone',boneId:hit.object.userData.boneId,distance:hit.distance};
+ }
+ function selectBone(id){if(!getRig()?.bones.has(id))return false;selected=id;selectedKind='bone';sync();return true;}
+ function selectController(id){if(!getRig()?.controllers.has(id))return false;selected=id;selectedKind='controller';sync();return true;}
+ gizmo.addEventListener('dragging-changed',e=>{
+  if(e.value&&pivot&&gizmo.object===pivot&&selected){
+   const rig=getRig(),item=selectedKind==='bone'?rig?.bones.get(selected):rig?.controllers.get(selected);
+   if(item)drag={kind:selectedKind,id:selected,head:item.head?.slice(),tail:item.tail?.slice(),offset:item.offset?.slice(),rotation:item.rotation?.slice(),size:item.size,position:pivot.position.clone(),quaternion:pivot.quaternion.clone(),scale:pivot.scale.clone()};
+  }else if(!e.value&&drag){drag=null;sync();}
+ });
+ gizmo.addEventListener('objectChange',()=>{
+  if(!drag||!pivot||gizmo.object!==pivot)return;
+  const rig=getRig();if(!rig)return;
+  if(drag.kind==='bone'){
+   const b=rig.bones.get(drag.id);if(!b)return;
+   const n=transformBoneEndpoints(THREE,drag.head,drag.tail,gizmo.getMode?gizmo.getMode():gizmo.mode,drag,{position:pivot.position.clone(),quaternion:pivot.quaternion.clone(),scale:pivot.scale.clone()});
+   b.head=n.head;b.tail=n.tail;onChange?.({type:'bone',item:b});
+  }else{
+   const c=rig.controllers.get(drag.id);if(!c)return;
+   const b=rig.bones.get(c.boneId);if(!b)return;
+   b.restHead=b.restHead||b.head.slice();b.restTail=b.restTail||b.tail.slice();
+   const base=vec(THREE,b.restHead);
+   c.offset=arr(pivot.position.clone().sub(base));
+   c.rotation=[pivot.rotation.x,pivot.rotation.y,pivot.rotation.z];
+   c.size=Math.max(.02,pivot.scale.x);
+   const dir=vec(THREE,b.restTail).sub(base).multiplyScalar(c.size);
+   rotateEuler(THREE,dir,c.rotation);
+   b.head=arr(base.clone().add(vec(THREE,c.offset)));
+   b.tail=arr(vec(THREE,b.head).add(dir));
+   onChange?.({type:'controller',item:c,bone:b});
+  }
+  draw();
+ });
+ return Object.freeze({
+  setOwner,sync,pick,selectBone,selectController,
+  getSelectedBone:()=>selectedKind==='bone'?getRig()?.bones.get(selected)||null:null,
+  getSelectedController:()=>selectedKind==='controller'?getRig()?.controllers.get(selected)||null:null,
+  getSelectedType:()=>selectedKind,
+  setVisible(v){if(group)group.visible=!!v;},
+  getOwner:()=>owner,
+ });
 }

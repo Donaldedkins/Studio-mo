@@ -15,11 +15,16 @@ test('viewport selector exposes only the real Original and Filament backends', (
   assert.match(app, /new GLTFExporter\(\)\.parseAsync/);
 });
 
-test('Filament scene transfer is bounded and native GLB loading is explicit', () => {
-  assert.match(bridge, /MAX_SCENE_BYTES = 16 \* 1024 \* 1024/);
-  assert.match(bridge, /target\.loadGlb\(bytes,/);
+const link = readFileSync(new URL('../app/src/main/assets/www/modules/filament-link.js', import.meta.url), 'utf8');
+
+test('Filament receives one small GLB per object, never the whole scene', () => {
+  assert.match(bridge, /MAX_OBJECT_BYTES = 48 \* 1024 \* 1024/);
+  assert.match(bridge, /public synchronized boolean beginObject\(String id\)/);
+  assert.match(bridge, /target\.loadObject\(id, bytes,/);
+  assert.doesNotMatch(bridge, /MAX_SCENE_BYTES|beginScene|finishScene/);
   assert.match(nativeRenderer, /assetLoader\.createAsset\(data\)/);
-  assert.match(nativeRenderer, /scene\.addEntities\(asset\.getEntities\(\)\)/);
+  assert.match(nativeRenderer, /scene\.addEntities\(obj\.asset\.getEntities\(\)\)/);
+  assert.doesNotMatch(app, /beginScene|sceneChunk|finishScene|16 MB mobile transfer limit/);
 });
 
 test('exports cannot silently fall back when Filament is selected', () => {
@@ -69,21 +74,23 @@ test('Android app startup does not eagerly initialize the optional native GPU re
 });
 
 
-test('Filament snapshot export wraps cloned scene roots in a valid Three.js Scene', () => {
+test('each Filament object is exported from a cloned, isolated Three.js Scene', () => {
   assert.match(app, /import \{ clone as cloneSkeleton \} from 'three\/addons\/utils\/SkeletonUtils\.js'/);
   assert.match(app, /const snapshot = new THREE\.Scene\(\)/);
-  assert.match(app, /cloneSkeleton\(root\)/);
+  assert.match(app, /cloneSkeleton\(entry\.root\)/);
   assert.match(app, /snapshot\.add\(copy\)/);
-  assert.match(app, /parseAsync\(snapshot,/);
+  assert.match(app, /parseAsync\(snapshot, \{ binary: true, animations: \[\], maxTextureSize: cap \}\)/);
   assert.doesNotMatch(app, /parseAsync\(roots,/);
-  assert.match(app, /16 MB mobile transfer limit/);
+  assert.match(app, /n\.userData\?\.helper/, 'editor helpers never reach Filament');
 });
 
-test('Filament snapshot failures expose native loader diagnostics to the viewport', () => {
+test('Filament failures expose native loader diagnostics and never loop', () => {
   assert.match(bridge, /volatile String lastError/);
   assert.match(bridge, /public String getLastError\(\)/);
-  assert.match(app, /AndroidFilament\.getLastError\(\)/);
-  assert.match(bridge, /Timed out loading the GLB snapshot/);
+  assert.match(link, /bridge\.getLastError/);
+  assert.match(link, /took too long to load this object/);
+  assert.match(link, /MAX_RETRIES/);
+  assert.match(app, /Filament skipped/);
 });
 
 
@@ -108,20 +115,36 @@ test('Filament artifacts remain on the same pinned release', () => {
 });
 
 
-test('Filament scene snapshots apply current Anora lighting controls first', () => {
-  const syncStart = app.indexOf('async function syncFilamentScene()');
+test('Filament sync applies current Anora lighting controls first', () => {
+  const syncStart = app.indexOf('async function syncFilamentScene(');
   const settingsCall = app.indexOf('applySettings();', syncStart);
-  const rootsSnapshot = app.indexOf('const roots = [ground,', syncStart);
-  assert.ok(syncStart >= 0 && settingsCall > syncStart && settingsCall < rootsSnapshot);
+  const syncAll = app.indexOf('syncAll(', syncStart);
+  assert.ok(syncStart >= 0 && settingsCall > syncStart && settingsCall < syncAll);
 });
 
 
 test('Filament follows the editor live instead of freezing on a snapshot', () => {
   assert.match(app, /filamentLiveTick\(performance\.now\(\)\)/);
-  assert.match(app, /AndroidFilament\.setTransforms\(JSON\.stringify\(changes\)\)/);
+  assert.match(app, /filamentLink\(\)\.tick\(now\)/);
+  assert.match(link, /bridge\.setTransforms\(JSON\.stringify\(changes\)\)/);
   assert.match(bridge, /public int setTransforms\(String json\)/);
-  assert.match(nativeRenderer, /asset\.getFirstEntityByName/);
-  assert.match(nativeRenderer, /tm\.setTransform\(instance, matrices\[i\]\)/);
+  assert.match(nativeRenderer, /getFirstEntityByName/);
+  assert.match(nativeRenderer, /tm\.setTransform\(instance, matrix\)/);
+  assert.match(nativeRenderer, /dirtyTransforms/, 'transforms are applied on the render thread, never by waiting on it');
+});
+
+test('Filament has live ambient occlusion with strength and radius, and a smooth shading buffer', () => {
+  assert.match(bridge, /public void setAmbientOcclusion\(boolean enabled, double intensity, double radius\)/);
+  assert.match(nativeRenderer, /occ\.radius = aoRadius/);
+  assert.match(nativeRenderer, /QualityLevel\.HIGH/);
+  assert.match(app, /slider\('AO strength',live\.opts,'aoIntensity',0,4,0\.1,saveFilamentAo\)/);
+  assert.match(app, /slider\('AO radius'/);
+});
+
+test('the HDRI background turns with the HDRI and no render call blocks on the GPU thread', () => {
+  assert.match(nativeRenderer, /IblBuilder\.buildSkyFaces\(source, SKY_SIZE, yaw\)/);
+  assert.match(nativeRenderer, /ambient\.setRotation/);
+  assert.doesNotMatch(bridge.slice(bridge.indexOf('public int setTransforms'), bridge.indexOf('public void setCamera')), /CountDownLatch|await\(/);
 });
 
 test('Filament uses real HDRI lighting, SurfaceView and async loading like the glTF viewer', () => {

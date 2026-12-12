@@ -19,7 +19,8 @@ import * as M from './mesh.js';
 import { createEditor } from './editor.js';
 import { createProjectStore } from './modules/storage.js';
 import { bytesToBase64, flipRows, rgbaToBottomUpBase64 } from './modules/frames.js';
-import { liveName, changedTransforms, sceneSignature, createQuietTimer } from './modules/filament-live.js';
+import { liveName, objectSignature } from './modules/filament-live.js';
+import { createFilamentLink, textureCapFor } from './modules/filament-link.js';
 import './modules/ui-theme.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
@@ -969,94 +970,108 @@ function syncFilamentCamera() {
   AndroidFilament.setCamera(eye.x,eye.y,eye.z,target.x,target.y,target.z,
     up.x,up.y,up.z,camera.fov,rect.width/Math.max(1,rect.height),camera.near,camera.far);
 }
-async function syncFilamentScene() {
-  if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
-  // Apply current Anora light controls before snapshotting the scene for Filament.
-  applySettings();
-  const roots = [ground, ...objects.filter(o => o.kind !== 'camera' && o.root && o.root.visible).map(o => o.root)];
-  // GLTFExporter accepts a Scene/Object3D, not an array. Clone into an isolated
-  // snapshot so exporting never reparents or temporarily removes live editor objects.
-  const snapshot = new THREE.Scene();
-  // Each object becomes a named top-level node in world space, so it can be moved live afterwards.
-  // Objects parented to other objects are exported as their own node, not duplicated inside the parent.
-  for (const o of objects) o.root.userData.__liveRoot = true;
-  scene.updateMatrixWorld(true);
-  for (const root of roots) {
-    const copy = cloneSkeleton(root);
-    const stray = [];
-    copy.traverse(n => { if (n !== copy && n.userData?.__liveRoot) stray.push(n); });
-    for (const n of stray) n.removeFromParent();
-    root.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
-    const owner = objects.find(o => o.root === root);
-    copy.name = owner ? liveName(owner.id) : 'anora_ground';
-    delete copy.userData.__liveRoot;
-    snapshot.add(copy);
-  }
-  for (const o of objects) delete o.root.userData.__liveRoot;
-  const glb = await new GLTFExporter().parseAsync(snapshot, {
-    binary: true, animations: objects.flatMap(o => o.clips || [])
-  });
-  const bytes = new Uint8Array(glb);
-  if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('Scene snapshot exceeds the 16 MB mobile transfer limit.');
-  if (!AndroidFilament.beginScene()) throw new Error('Could not begin Filament scene transfer.');
-  const chunkSize = 192 * 1024;
-  for (let i=0;i<bytes.length;i+=chunkSize) {
-    const part = bytes.subarray(i,Math.min(bytes.length,i+chunkSize));
-    let binary = '';
-    for (let j=0;j<part.length;j++) binary += String.fromCharCode(part[j]);
-    if (!AndroidFilament.sceneChunk(btoa(binary))) {
-      AndroidFilament.cancelScene();
-      throw new Error('Filament scene transfer failed.');
-    }
-  }
-  if (!AndroidFilament.finishScene()) {
-    const detail = typeof AndroidFilament.getLastError === 'function' ? AndroidFilament.getLastError() : '';
-    throw new Error(detail || 'Filament could not load the scene snapshot.');
-  }
-  live.cache.clear();
-  live.signature = filamentSignature();
-  live.lookupFailures = 0;
+// ---- Filament link: each object is its own small asset; transforms stream every frame ----
+function loadAoOptions() {
+  const base = { ao: true, aoIntensity: 1, aoRadius: 0.3 };
+  try { return { ...base, ...JSON.parse(localStorage.getItem('anora.filamentAo') || '{}') }; } catch { return base; }
 }
-// ---- live link: transforms stream every frame; edits trigger a quiet-period refresh ----
-const live = { cache: new Map(), signature: '', lookupFailures: 0, refreshing: false, quiet: createQuietTimer(350),
-  nextCheck: 0, envKey: '', lightKey: '', opts: { ao: false, aoIntensity: 1 } };
-const liveRoots = () => objects.filter(o => o.kind !== 'camera' && o.root).map(o => ({ id: o.id, visible: o.root.visible, object: o.root }));
-function filamentSignature() {
-  const mixers = objects.some(o => o.mixer) ? ':t' + Math.round(time.t * time.fps) : '';
-  return sceneSignature(liveRoots(), mixers);
+const live = { link: null, qualityKey: "", envKey: '', lightKey: '', aoKey: '', nextCheck: 0, opts: loadAoOptions() };
+let liveRootSet = new Set();   // every object root, refreshed by liveEntries(), so signatures skip child assets cheaply
+const liveEntries = () => {
+  const list = [{ id: 'ground', name: 'Ground', root: ground, visible: ground.visible !== false, obj: null }];
+  for (const o of objects) if (o.kind !== 'camera' && o.root) list.push({ id: String(o.id), name: o.name, root: o.root, visible: o.root.visible !== false, obj: o });
+  liveRootSet = new Set(list.map(e => e.root));
+  return list;
+};
+async function exportFilamentObject(entry, { cap }) {
+  // Every editor object (and the ground) is exported as one named node in world space. Child objects
+  // are their own assets, and editor helpers (gizmos, outlines) never go to Filament.
+  scene.updateMatrixWorld(true);
+  for (const o of objects) o.root.userData.__liveRoot = true;
+  ground.userData.__liveRoot = true;
+  let copy;
+  try {
+    copy = cloneSkeleton(entry.root);
+    const strip = [];
+    copy.traverse(n => { if (n !== copy && (n.userData?.__liveRoot || n.userData?.helper)) strip.push(n); });
+    for (const n of strip) n.removeFromParent();
+  } finally {
+    for (const o of objects) delete o.root.userData.__liveRoot;
+    delete ground.userData.__liveRoot;
+  }
+  delete copy.userData.__liveRoot;
+  entry.root.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
+  copy.name = liveName(entry.id);
+  const snapshot = new THREE.Scene();
+  snapshot.add(copy);
+  // Poses of animated models are baked into the copy, so no animation clips are sent.
+  return new GLTFExporter().parseAsync(snapshot, { binary: true, animations: [], maxTextureSize: cap });
+}
+function filamentSignatureOf(entry) {
+  const animated = entry.obj?.mixer ? ':t' + Math.round(time.t * time.fps) : '';
+  return objectSignature(entry.root, animated, node => liveRootSet.has(node));
+}
+function filamentLink() {
+  return live.link ??= createFilamentLink({
+    bridge: window.AndroidFilament,
+    listObjects: liveEntries,
+    signatureOf: filamentSignatureOf,
+    matrixOf: e => e.root.matrixWorld.elements,
+    exportGlb: exportFilamentObject,
+    textureCap: () => textureCapFor(prefs.quality),
+    report: say,
+  });
+}
+/**
+ * Brings Filament fully up to date. Objects that cannot be loaded are skipped (and named) so one bad object
+ * never blocks the rest; strict makes any skipped object an error, for exports that must be complete.
+ */
+async function syncFilamentScene({ force = false, strict = false } = {}) {
+  if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
+  applySettings();
+  scene.updateMatrixWorld(true);
+  const { failed } = await filamentLink().syncAll({ force });
+  const wanted = liveEntries().filter(e => e.visible).length;
+  if (failed.length && (strict || failed.length >= wanted)) {
+    throw new Error(`${failed[0].name}: ${failed[0].message}` + (failed.length > 1 ? ` (and ${failed.length - 1} more)` : ''));
+  }
+  if (failed.length) say(`Filament skipped ${failed.length} object(s), e.g. ${failed[0].name}: ${failed[0].message}`);
+  return failed;
+}
+function pushFilamentAo() {
+  if (!window.AndroidFilament || typeof AndroidFilament.setAmbientOcclusion !== 'function') return;
+  AndroidFilament.setAmbientOcclusion(!!live.opts.ao, Number(live.opts.aoIntensity), Number(live.opts.aoRadius));
+}
+function saveFilamentAo() {
+  try { localStorage.setItem('anora.filamentAo', JSON.stringify(live.opts)); } catch {}
+  pushFilamentAo();
 }
 function pushFilamentEnvironment(force) {
   if (!window.AndroidFilament) return;
-  const key = [env.name, env.rotation, env.show, env.intensity, prefs.quality, live.opts.ao, live.opts.aoIntensity].join('|');
-  if (!force && key === live.envKey) return;
-  live.envKey = key;
-  if (env.name && env.name !== 'custom') AndroidFilament.setEnvironment(env.name, env.rotation, !!env.show);
-  AndroidFilament.setBackground(greyBg.r, greyBg.g, greyBg.b);
-  AndroidFilament.setQuality(prefs.quality || 'balanced', !!live.opts.ao, Number(live.opts.aoIntensity) || 1);
+  const envKey = [env.name, env.rotation, env.show].join('|');
+  if (force || envKey !== live.envKey) {
+    live.envKey = envKey;
+    if (env.name && env.name !== 'custom') AndroidFilament.setEnvironment(env.name, env.rotation, !!env.show);
+  }
+  const qualityKey = [prefs.quality, !!prefs.shadows].join('|');
+  if (force || qualityKey !== live.qualityKey) {
+    live.qualityKey = qualityKey;
+    AndroidFilament.setBackground(greyBg.r, greyBg.g, greyBg.b);
+    AndroidFilament.setQuality(prefs.quality || 'balanced', !!live.opts.ao, Number(live.opts.aoIntensity) || 1);
+    if (typeof AndroidFilament.setShadows === 'function') AndroidFilament.setShadows(!!prefs.shadows);
+    pushFilamentAo();
+  }
 }
 function filamentLiveTick(now) {
-  if (!window.AndroidFilament || live.refreshing) return;
+  if (!window.AndroidFilament) return;
   scene.updateMatrixWorld(true);
-  const entries = [];
-  for (const o of objects) if (o.kind !== 'camera' && o.root?.visible) entries.push({ name: liveName(o.id), elements: o.root.matrixWorld.elements });
-  const changes = changedTransforms(entries, live.cache);
-  if (changes.length) {
-    const applied = AndroidFilament.setTransforms(JSON.stringify(changes));
-    if (applied === 0) { if (++live.lookupFailures >= 3) live.quiet.poke(now); }
-    else live.lookupFailures = 0;
-  }
-  if (now >= live.nextCheck) {
-    live.nextCheck = now + 250;
-    if (filamentSignature() !== live.signature) live.quiet.poke(now);
-    const d = sun.position.clone().normalize().negate();
-    const lightKey = [d.x, d.y, d.z, sun.intensity, env.intensity, renderer.toneMappingExposure, sun.color.getHex()].map(v => typeof v === 'number' ? v.toFixed(4) : v).join('|');
-    if (lightKey !== live.lightKey) { live.lightKey = lightKey; applySettings(); syncFilamentLight(); }
-    pushFilamentEnvironment(false);
-  }
-  if (live.quiet.ready(now)) {
-    live.refreshing = true;
-    syncFilamentScene().catch(e => say('Filament refresh failed: ' + e.message)).finally(() => { live.refreshing = false; });
-  }
+  filamentLink().tick(now);
+  if (now < live.nextCheck) return;
+  live.nextCheck = now + 120;
+  const d = sun.position.clone().normalize().negate();
+  const lightKey = [d.x, d.y, d.z, sun.intensity, env.intensity, renderer.toneMappingExposure, sun.color.getHex()].map(v => typeof v === 'number' ? v.toFixed(4) : v).join('|');
+  if (lightKey !== live.lightKey) { live.lightKey = lightKey; applySettings(); syncFilamentLight(); }
+  pushFilamentEnvironment(false);
 }
 function syncFilamentLight() {
   if (!window.AndroidFilament) return;
@@ -1169,7 +1184,7 @@ function filamentRenderCamera(width,height) {
     up.x,up.y,up.z,c.fov,width/height,c.near,c.far);
 }
 async function captureFilamentCanvas(width,height) {
-  await syncFilamentScene();
+  await syncFilamentScene({ strict: true });
   filamentRenderCamera(width,height);
   // prepareRenderCamera has just set the render camera's exposure.
   const exposure = renderer.toneMappingExposure;
@@ -1738,12 +1753,12 @@ const pages = {
     note('Active engine: ' + (renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original'));
     button('Choose viewport render engine',showRenderEnginePad);
     if (renderEngineState.selected === 'filament') {
-      note('Filament follows the editor live: moving, animating, lights, camera and HDRI update as you work. Material and mesh edits refresh the scene a moment after you stop.');
-      toggle('Ambient occlusion',live.opts,'ao',()=>pushFilamentEnvironment(true));
-      if (live.opts.ao) slider('AO strength',live.opts,'aoIntensity',0,2,0.1,()=>pushFilamentEnvironment(true));
+      note('Filament follows the editor live: moving, animating, lights, camera and HDRI update as you work. Material, normal-map and mesh edits re-send only the object you changed, a moment after you stop.');
+      toggle('Ambient occlusion',live.opts,'ao',saveFilamentAo);
+      if (live.opts.ao) { slider('AO strength',live.opts,'aoIntensity',0,4,0.1,saveFilamentAo); slider('AO radius',live.opts,'aoRadius',0.05,1,0.05,saveFilamentAo); }
       note('Surface mode (applies after restarting the app)');
       panel.append(choose([['surface','Fast · SurfaceView'],['texture','Compatible · TextureView']],(()=>{try{return localStorage.getItem('anora.filamentSurface')||'surface'}catch{return 'surface'}})(),v=>{try{localStorage.setItem('anora.filamentSurface',v)}catch{}}));
-      button('Refresh Filament scene',()=>syncFilamentScene().then(syncFilamentLight).catch(e=>say('Filament refresh failed: '+e.message)));
+      button('Reload Filament scene',()=>syncFilamentScene({force:true}).then(syncFilamentLight).catch(e=>say('Filament refresh failed: '+e.message)));
     }
     title('Active render camera');const list=cameraObjects();
     if(!list.length){note('Rendering is disabled until a camera is added.');button('＋ Add camera',()=>createCamera('Camera'));return;}

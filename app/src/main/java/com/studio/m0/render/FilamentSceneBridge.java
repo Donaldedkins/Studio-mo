@@ -7,21 +7,31 @@ import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 
 import java.io.ByteArrayOutputStream;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Narrow WebView bridge for bounded GLB snapshot transfer into the native Filament backend. */
+/**
+ * Narrow WebView bridge into the native Filament backend.
+ * The editor object list lives in the page; each object is sent as its own small GLB (a few hundred KB, not
+ * the whole scene), so one edit never re-sends everything. No method here waits for the GPU thread while
+ * the page is drawing: loading is started and then polled with {@link #getObjectState(String)}.
+ */
 public final class FilamentSceneBridge {
-    private static final int MAX_SCENE_BYTES = 16 * 1024 * 1024;
+    /** Upper bound for one object's GLB. The page shrinks textures first, so this is only reached by huge meshes. */
+    private static final int MAX_OBJECT_BYTES = 48 * 1024 * 1024;
     private final Activity activity;
     private final FrameLayout host;
     private volatile FilamentRenderer renderer;
     private ByteArrayOutputStream pending;
+    private String pendingId;
+    private final ConcurrentHashMap<String, String> states = new ConcurrentHashMap<>();
     private volatile String lastError = "";
     private volatile int captureWidth;
     private volatile int captureHeight;
     private volatile boolean useSurfaceView = true;
+    private volatile boolean initStarted;
 
     public FilamentSceneBridge(Activity activity, FrameLayout host) {
         this.activity = activity;
@@ -68,77 +78,149 @@ public final class FilamentSceneBridge {
         return current;
     }
 
+    /**
+     * Starts creating the native renderer on the UI thread and returns at once, so the page keeps running while
+     * the GPU engine and its materials start up. Poll {@link #isReady()} and {@link #getLastError()}.
+     */
     @JavascriptInterface
-    public synchronized boolean beginScene() {
+    public void prepare() {
+        if (renderer != null || initStarted) return;
+        initStarted = true;
         lastError = "";
+        activity.runOnUiThread(() -> {
+            try {
+                if (renderer == null) renderer = new FilamentRenderer(activity, host, useSurfaceView);
+            } catch (RuntimeException | LinkageError error) {
+                lastError = "Filament GPU initialization failed: " +
+                        (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+                initStarted = false;
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public boolean isReady() { return renderer != null; }
+
+    // ---------------------------------------------------------------- per-object upload
+
+    /** Starts the upload of one object. The id is the editor object id (letters, digits, - and _ only). */
+    @JavascriptInterface
+    public synchronized boolean beginObject(String id) {
+        lastError = "";
+        if (id == null || !id.matches("[A-Za-z0-9_-]{1,64}")) { lastError = "Invalid object id"; return false; }
         pending = new ByteArrayOutputStream();
+        pendingId = id;
         return true;
     }
 
     @JavascriptInterface
-    public synchronized boolean sceneChunk(String base64) {
-        if (pending == null || base64 == null) { lastError = "Scene transfer was not started"; return false; }
+    public synchronized boolean objectChunk(String base64) {
+        if (pending == null || base64 == null) { lastError = "Object transfer was not started"; return false; }
         try {
             byte[] chunk = Base64.decode(base64, Base64.DEFAULT);
-            if ((long) pending.size() + chunk.length > MAX_SCENE_BYTES) {
+            if ((long) pending.size() + chunk.length > MAX_OBJECT_BYTES) {
                 pending = null;
-                lastError = "Scene snapshot exceeds the 16 MB transfer limit";
+                pendingId = null;
+                lastError = "Object is larger than the 48 MB Filament transfer limit";
                 return false;
             }
             pending.write(chunk, 0, chunk.length);
             return true;
         } catch (IllegalArgumentException error) {
             pending = null;
-            lastError = "Invalid base64 data in scene snapshot chunk";
+            pendingId = null;
+            lastError = "Invalid base64 data in object chunk";
             return false;
         }
     }
 
+    /**
+     * Hands the finished upload to the render thread and returns at once. The result is read with
+     * {@link #getObjectState(String)}: "loading", "ready" or "error: ...".
+     */
     @JavascriptInterface
-    public synchronized boolean finishScene() {
-        if (pending == null) { lastError = "No scene snapshot was received"; return false; }
-        byte[] bytes = pending.toByteArray();
+    public synchronized boolean finishObject() {
+        if (pending == null || pendingId == null) { lastError = "No object upload was received"; return false; }
+        final byte[] bytes = pending.toByteArray();
+        final String id = pendingId;
         pending = null;
-        CountDownLatch complete = new CountDownLatch(1);
-        AtomicReference<RuntimeException> failure = new AtomicReference<>();
+        pendingId = null;
         final FilamentRenderer target;
         try { target = ensureRenderer(); } catch (RuntimeException | LinkageError error) {
             lastError = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
             return false;
         }
+        states.put(id, "loading");
         target.getSurfaceView().post(() -> {
             try {
-                target.loadGlb(bytes, complete::countDown, message -> {
-                    failure.set(new IllegalStateException(message));
-                    complete.countDown();
-                });
+                target.loadObject(id, bytes, () -> states.put(id, "ready"),
+                        message -> states.put(id, "error: " + message));
             } catch (RuntimeException error) {
-                failure.set(error);
-                complete.countDown();
+                states.put(id, "error: " + error.getMessage());
             }
         });
-        try {
-            if (!complete.await(15, TimeUnit.SECONDS)) { lastError = "Timed out loading the GLB snapshot on the Filament render thread"; return false; }
-            if (failure.get() != null) { lastError = failure.get().getMessage(); return false; }
-            return true;
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            lastError = "Interrupted while waiting for Filament to load the scene";
-            return false;
-        }
+        return true;
+    }
+
+    @JavascriptInterface
+    public String getObjectState(String id) {
+        String state = id == null ? null : states.get(id);
+        return state == null ? "none" : state;
+    }
+
+    @JavascriptInterface
+    public void removeObject(String id) {
+        if (id == null) return;
+        states.remove(id);
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.removeObject(id));
+    }
+
+    @JavascriptInterface
+    public void clearObjects() {
+        states.clear();
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(target::clearObjects);
+    }
+
+    @JavascriptInterface
+    public void setObjectVisible(String id, boolean visible) {
+        FilamentRenderer target = renderer;
+        if (id != null && target != null) target.getSurfaceView().post(() -> target.setObjectVisible(id, visible));
     }
 
     @JavascriptInterface
     public String getLastError() { return lastError; }
 
+    @JavascriptInterface
+    public synchronized void cancelObject() {
+        pending = null;
+        pendingId = null;
+    }
+
     /** "surface" (fast, default) or "texture" (compatibility). Only used when the renderer is first created. */
     @JavascriptInterface
     public void setSurfaceKind(String kind) { if (renderer == null) useSurfaceView = !"texture".equals(kind); }
+
+    // ---------------------------------------------------------------- live settings
 
     @JavascriptInterface
     public void setQuality(String level, boolean ambientOcclusion, double aoIntensity) {
         FilamentRenderer target = renderer;
         if (target != null) target.getSurfaceView().post(() -> target.setQuality(level, ambientOcclusion, aoIntensity));
+    }
+
+    /** Ambient occlusion on or off, strength (0 to 4) and radius. Light enough to call on every slider step. */
+    @JavascriptInterface
+    public void setAmbientOcclusion(boolean enabled, double intensity, double radius) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setAmbientOcclusion(enabled, intensity, radius));
+    }
+
+    @JavascriptInterface
+    public void setShadows(boolean enabled) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setShadows(enabled));
     }
 
     @JavascriptInterface
@@ -162,7 +244,8 @@ public final class FilamentSceneBridge {
 
     /**
      * Live node transforms: a JSON array of [name, [16 numbers]] pairs (column-major local matrices).
-     * Returns how many nodes were found, so the page can fall back to a scene refresh if none matched.
+     * Returns at once with the number of transforms accepted; they are applied on the render thread before
+     * the next frame, and the newest value for a node always wins. Nothing here waits for the GPU thread.
      */
     @JavascriptInterface
     public int setTransforms(String json) {
@@ -183,18 +266,8 @@ public final class FilamentSceneBridge {
         } catch (org.json.JSONException error) {
             return 0;
         }
-        final AtomicReference<Integer> applied = new AtomicReference<>(0);
-        final CountDownLatch done = new CountDownLatch(1);
-        target.getSurfaceView().post(() -> {
-            try { applied.set(target.setNodeTransforms(names, matrices)); } finally { done.countDown(); }
-        });
-        try {
-            if (!done.await(250, TimeUnit.MILLISECONDS)) return -1;
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            return 0;
-        }
-        return applied.get();
+        target.queueTransforms(names, matrices);
+        return names.length;
     }
 
     @JavascriptInterface
@@ -253,11 +326,6 @@ public final class FilamentSceneBridge {
             Thread.currentThread().interrupt();
             return "";
         }
-    }
-
-    @JavascriptInterface
-    public synchronized void cancelScene() {
-        pending = null;
     }
 
     public void pause() { FilamentRenderer target = renderer; if (target != null) target.pause(); }

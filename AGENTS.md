@@ -1,6 +1,6 @@
 # Read this first (humans and AI agents)
 
-**Anora 3D** is an Android 3D modelling, animation and rendering app. A thin Java shell (`MainActivity`, `storage/`, `render/`) hosts a WebView that runs the editor (three.js, in `app/src/main/assets/www/`). An optional native Google Filament renderer receives GLB snapshots of the scene. The three.js scene is always the source of truth.
+**Anora 3D** is an Android 3D modelling, animation and rendering app. A thin Java shell (`MainActivity`, `storage/`, `render/`) hosts a WebView that runs the editor (three.js, in `app/src/main/assets/www/`). An optional native Google Filament renderer receives one small GLB per object (never the whole scene) and follows the editor live through `modules/filament-link.js`. The three.js scene is always the source of truth.
 
 ## Before you change anything
 1. Read `docs/PROGRESS.md`: how far the project is, what the last build contained, what is next.

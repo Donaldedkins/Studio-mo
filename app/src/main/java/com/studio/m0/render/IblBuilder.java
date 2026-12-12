@@ -245,12 +245,24 @@ public final class IblBuilder {
 
     /** Single-level cubemap (no prefiltering) used for showing the HDRI as the background. */
     public static float[] buildSkyFaces(Image src, int size) {
+        return buildSkyFaces(src, size, 0.0);
+    }
+
+    /**
+     * Same as {@link #buildSkyFaces(Image, int)} with the environment turned by yawRadians about +Y.
+     * Filament's Skybox has no rotation of its own, so the background is re-sampled instead. The turn
+     * uses the same matrix as IndirectLight.setRotation in FilamentRenderer, so the background and the
+     * reflections always agree: a world direction w looks up the picture at R^T * w.
+     */
+    public static float[] buildSkyFaces(Image src, int size, double yawRadians) {
         float[] out = new float[6 * size * size * 3];
         double[] d = new double[3];
         float[] c = new float[3];
+        double cs = Math.cos(yawRadians), sn = Math.sin(yawRadians);
         for (int f = 0; f < 6; f++) for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
             faceDirection(f, x, y, size, d);
-            sampleEquirect(src, d[0], d[1], d[2], c);
+            double rx = cs * d[0] - sn * d[2], rz = sn * d[0] + cs * d[2];
+            sampleEquirect(src, rx, d[1], rz, c);
             int i = ((f * size + y) * size + x) * 3;
             out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2];
         }
@@ -326,7 +338,9 @@ public final class IblBuilder {
             double dTerm = a2 / (Math.PI * denom * denom);
             double pdf = dTerm / 4;           // D * NdotH / (4 * VdotH) with N = V
             double sampleSolidAngle = 1.0 / (samples * pdf + 1e-6);
-            double lod = Math.max(0, 0.5 * Math.log(sampleSolidAngle / texelSolidAngle) / Math.log(2) );
+            // The +1 is the usual one-level blur bias: with few samples it stops a bright sun from showing
+            // up as a ring of separate copies (what looked like hard polygons on glossy surfaces).
+            double lod = Math.max(0, 0.5 * Math.log(sampleSolidAngle / texelSolidAngle) / Math.log(2) + 1.0);
             int li = Math.min(pyramid.size() - 1, (int) Math.round(lod));
             sampleEquirect(pyramid.get(li), wx, wy, wz, s);
             sr += s[0] * lz; sg += s[1] * lz; sb += s[2] * lz; sw += lz;

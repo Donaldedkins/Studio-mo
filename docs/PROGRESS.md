@@ -2,7 +2,8 @@
 
 The living record of how far the project is. Read it when you arrive; add an entry before you push (see `AGENTS.md`). Newest entry first.
 
-## Current state (updated 2026-12-10)
+## Current state (updated 2026-12-12)
+- Branch `anora-filament-live-v2` (from trunk): Filament per-object live sync, smooth shading, rotating HDRI background and live AO; awaiting CI and a phone test. See the 2026-12-12 log entry.
 - Branch `anora-storage-and-modules` (not yet merged, not yet tested on a device): projects now save as files in private app storage instead of WebView `localStorage`; old saved projects migrate automatically on first launch; first two modules (`modules/storage.js`, `modules/frames.js`) split out of `app.js`.
 - Latest tested build: **169** (released 2026-12-09 from `anora-fix-animation-render`): fixes to keyframes, graph editor, render camera, Filament display and MP4 export. Device testing in progress: graph editor (drag a key, undo) and save/reopen keyframes.
 - Source of truth: `anora-trunk`, created 2026-12-10 from the build 169 code.
@@ -31,6 +32,17 @@ The living record of how far the project is. Read it when you arrive; add an ent
 3. Keep the Filament renderer isolated behind `FilamentSceneBridge`.
 
 ## Log
+
+## 2026-12-12 - Filament: per-object live sync, no 16 MB limit, smooth shading, live AO (who: Claude)
+- Branch: `anora-filament-live-v2` (from `anora-trunk`, build 178 code). Not yet tested on a device.
+- Problem reported from the phone: Filament looked sharp with odd polygons; scene, material, normal-map and HDRI changes did not show live; entering Filament failed with "scene snapshot exceeds 16 MB mobile transfer limit"; the viewport froze, in both render modes.
+- Cause of the freeze: the whole scene was exported as ONE GLB. When that failed, the "scene changed" fingerprint was never updated, so every 0.35 s the page re-exported and re-sent the whole scene (that is the freeze and why nothing updated).
+- Changed: **each editor object is now its own small GLB** (`modules/filament-link.js`, bridge `beginObject/objectChunk/finishObject/getObjectState`). Editing one object re-sends only that object after about 0.15 s of quiet; moving, animating and hiding never re-send (transforms stream per frame, hiding is a switch). Textures shrink automatically (2048 down to 64) until an object fits 12 MB, hard limit 48 MB per object. A failing object is skipped and named, backs off 1 s, 2 s, 4 s and stops after 5 tries, so it can never loop or block the rest. Loading is polled, never waited on, so the page does not freeze.
+- Changed: smooth look: Filament's HDR colour buffer is now HIGH quality (the MEDIUM buffer made smooth shading band into hard polygons), the HDRI reflection filter is blurred one level more with 64 samples so bright suns stop showing as dotted copies.
+- Changed: the HDRI **background now rotates** with the HDRI (it is re-sampled on a worker thread; the old picture stays until the new one is ready) and follows its intensity. Light direction, sun colour and HDRI yaw update the shading live.
+- Added: **ambient occlusion** on the Render page when Filament is active: on/off, strength 0 to 4 and radius 0.05 to 1 with the +/- steppers, applied live and remembered. Shadows follow the Shadows preference.
+- Tests: `tests/filament-link.test.mjs` (new, fake bridge: one object per upload, only the edited object re-sent, hide/show free, retry limit, 30 x 8 MB objects load), `tests/render-engine.test.mjs` updated, `IblBuilderCheck` gains a background-rotation check. All JS tests pass here (60) and the IBL maths check passes on a JVM; the Android build itself is checked by CI (no Android SDK here).
+- Known limits: an imported model's own animation re-sends that one object while it plays (bounded, one upload at a time); a single object over 48 MB even with tiny textures is skipped with a message. Files touched: `app.js` (Filament block only), `modules/filament-live.js`, `modules/filament-link.js`, `render/FilamentRenderer.java`, `render/FilamentSceneBridge.java`, `render/IblBuilder.java`.
 
 ## 2026-12-11 - Modern UI themes and Filament upgrade (who: Claude)
 - Branch: `anora-modern-ui-filament` (from `anora-storage-and-modules`, so it also carries the storage/modules work).

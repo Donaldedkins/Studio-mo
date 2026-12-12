@@ -37,13 +37,22 @@ public class IblBuilderCheck {
             IblBuilder.faceDirection(f, 4, 4, 9, d);   // centre texel of a 9x9 face
             check(Math.abs(d[0] - axis[f][0]) < 1e-9 && Math.abs(d[1] - axis[f][1]) < 1e-9 && Math.abs(d[2] - axis[f][2]) < 1e-9, "face " + f + " centre direction");
         }
+        // 4b. The background turns with the HDRI yaw: a bright spot on +X moves to -Z after a +90 degree turn
+        // (the same rotation matrix FilamentRenderer gives IndirectLight, so background and reflections agree).
+        IblBuilder.Image spot = new IblBuilder.Image(64, 32, new float[64 * 32 * 3]);
+        for (int y = 12; y < 20; y++) for (int x = 28; x < 36; x++) for (int c = 0; c < 3; c++) spot.rgb[(y * 64 + x) * 3 + c] = 5f;
+        int sz = 9, mid = (4 * sz + 4) * 3;
+        float[] flat = IblBuilder.buildSkyFaces(spot, sz);
+        float[] turned = IblBuilder.buildSkyFaces(spot, sz, Math.PI / 2);
+        check(flat[0 * sz * sz * 3 + mid] > 1f && flat[5 * sz * sz * 3 + mid] < 0.1f, "yaw 0: spot is on the +X face, not -Z");
+        check(turned[5 * sz * sz * 3 + mid] > 1f && turned[0 * sz * sz * 3 + mid] < 0.1f, "yaw +90deg moves the spot from +X to -Z");
         // 5. Real bundled HDRIs decode, build quickly, and prefiltering never creates light.
         for (String name : new String[]{"studio", "outdoor", "sunset"}) {
             long t0 = System.nanoTime();
             IblBuilder.Image img;
             try (FileInputStream in = new FileInputStream(dir + "/" + name + ".hdr")) { img = IblBuilder.decodeHdr(in); }
             check(img.width == 1024 && img.height == 512, name + " decodes to 1024x512");
-            IblBuilder.Ibl ibl = IblBuilder.build(img, 128, 48);
+            IblBuilder.Ibl ibl = IblBuilder.build(img, 128, 64);
             long ms = (System.nanoTime() - t0) / 1_000_000;
             check(ibl.levels.length == 8, name + " has 8 mip levels (128..1)");
             double mean0 = mean(ibl.levels[0]), meanLast = mean(ibl.levels[ibl.levels.length - 1]);

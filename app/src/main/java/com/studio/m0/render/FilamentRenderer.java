@@ -35,16 +35,45 @@ import com.google.android.filament.gltfio.UbershaderProvider;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
  * Isolated native Filament surface. All Filament calls are confined to the UI/render thread.
- * The WebView remains the authoring source; this renderer displays GLB snapshots and then follows
- * the editor live: node transforms stream in every frame, light, camera and HDRI follow the editor.
+ * The WebView remains the authoring source. Every editor object is its own small glTF asset, so a
+ * change to one object only reloads that object; node transforms stream in every frame, and the
+ * light, camera, HDRI, ambient occlusion and quality follow the editor live.
  */
 public final class FilamentRenderer implements Choreographer.FrameCallback {
+    /** glTF node name prefix the page gives every object (modules/filament-live.js liveName). */
+    private static final String NODE_PREFIX = "anora_";
+    private static final int SKY_SIZE = 256;
+
+    /** One editor object that is currently loaded in the Filament scene. */
+    private static final class Obj {
+        final FilamentAsset asset;
+        final Map<String, Integer> entityByName = new HashMap<>();
+        boolean inScene;
+        Obj(FilamentAsset asset) { this.asset = asset; }
+    }
+
+    /** One queued GLB upload. Uploads are loaded one at a time, in small slices between frames. */
+    private static final class Job {
+        final String id;
+        final byte[] bytes;
+        final Runnable done;
+        final Consumer<String> failed;
+        Job(String id, byte[] bytes, Runnable done, Consumer<String> failed) {
+            this.id = id; this.bytes = bytes; this.done = done; this.failed = failed;
+        }
+    }
+
     private final Activity activity;
     private final View surfaceView;
     private final boolean usesSurfaceView;
@@ -59,16 +88,41 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     private MaterialProvider materialProvider;
     private AssetLoader assetLoader;
     private ResourceLoader resourceLoader;
-    private FilamentAsset asset;
+
+    // Per-object assets and the upload queue.
+    private final Map<String, Obj> objects = new HashMap<>();
+    private final Set<String> hidden = new HashSet<>();
+    private final Set<String> cancelled = new HashSet<>();
+    private final ArrayDeque<Job> queue = new ArrayDeque<>();
+    private Job current;
     private FilamentAsset loading;
-    private Runnable loadDone;
-    private Consumer<String> loadFailed;
-    private final Map<String, Integer> entityByName = new HashMap<>();
+
+    // Latest transform of every node, written from the WebView thread and applied right before each frame.
+    private final Map<String, float[]> latestTransforms = new ConcurrentHashMap<>();
+    private final Set<String> dirtyTransforms = ConcurrentHashMap.newKeySet();
+
+    // Sun light. It is rebuilt (not edited) when shadow settings change, because the light builder is
+    // the only place Filament 1.56 accepts shadow options.
     private int sunEntity;
+    private float[] sunDir = {0.5f, -0.7f, -0.5f};
+    private float[] sunColor = {1.0f, 0.96f, 0.85f};
+    private float sunPower = 2.0f;
+    private int shadowMapSize = 1024;
+    private boolean shadowsOn = true;
+
     private IndirectLight ambient;
     private Texture iblTexture;
     private Skybox skybox;
     private Texture skyTexture;
+    private IblBuilder.Image skySource;
+    private IblBuilder.Image skyBuiltSource;
+    private float skyBuiltYaw;
+    private float skyBoxIntensity = -1f;
+    private final Object skyLock = new Object();
+    private IblBuilder.Image pendingSkySource;
+    private float pendingSkyYaw;
+    private boolean skyWorkerRunning;
+
     private boolean running;
     private boolean disposed;
     private int surfaceWidth;
@@ -82,6 +136,9 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     private int envRequest;
     private String quality = "";
     private String envStatus = "flat ambient";
+    private boolean aoEnabled;
+    private float aoIntensity = 1f;
+    private float aoRadius = 0.3f;
     private long fpsStart;
     private int fpsFrames;
     private volatile int fps;
@@ -150,17 +207,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         assetLoader = new AssetLoader(engine, materialProvider, EntityManager.get());
         resourceLoader = new ResourceLoader(engine);
         sunEntity = EntityManager.get().create();
-        LightManager.ShadowOptions shadows = new LightManager.ShadowOptions();
-        shadows.mapSize = 1024;
-        shadows.shadowCascades = 1;
-        shadows.shadowFar = 60f;
-        new LightManager.Builder(LightManager.Type.DIRECTIONAL)
-                .shadowOptions(shadows)
-                .color(1.0f, 0.96f, 0.85f)
-                .intensity(2.0f)
-                .direction(0.5f, -0.7f, -0.5f)
-                .castShadows(true)
-                .build(engine, sunEntity);
+        buildSun();
         scene.addEntity(sunEntity);
         Renderer.ClearOptions clear = renderer.getClearOptions();
         clear.clear = true;
@@ -175,7 +222,9 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     public View getSurfaceView() { return surfaceView; }
 
     public String describe() {
-        return (usesSurfaceView ? "SurfaceView" : "TextureView") + " · " + quality + " · " + envStatus + " · " + fps + " fps";
+        return (usesSurfaceView ? "SurfaceView" : "TextureView") + " · " + quality + " · " + envStatus
+                + " · " + objects.size() + " obj" + (queue.size() + (current != null ? 1 : 0) > 0 ? " (loading)" : "")
+                + " · " + fps + " fps";
     }
 
     public void setViewportBounds(int left, int top, int width, int height) {
@@ -201,27 +250,67 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         camera.setProjection(fov, safeAspect, near, far, Camera.Fov.VERTICAL);
     }
 
+    // ---------------------------------------------------------------- quality, shadows, ambient occlusion
+
     /** Quality tiers mirror the editor's viewport quality setting. */
-    public void setQuality(String level, boolean ao, double aoIntensity) {
+    public void setQuality(String level, boolean ao, double aoStrength) {
         if (disposed || filamentView == null) return;
         quality = level;
         boolean high = "high".equals(level), battery = "low".equals(level) || "battery".equals(level);
         com.google.android.filament.View.MultiSampleAntiAliasingOptions msaa =
                 new com.google.android.filament.View.MultiSampleAntiAliasingOptions();
         msaa.enabled = !battery;
-        msaa.sampleCount = high ? 4 : 2;
+        msaa.sampleCount = 4;
         filamentView.setMultiSampleAntiAliasingOptions(msaa);
         filamentView.setAntiAliasing(battery ? com.google.android.filament.View.AntiAliasing.FXAA
                 : com.google.android.filament.View.AntiAliasing.NONE);
+        // MEDIUM and LOW use an R11G11B10 colour buffer with only 6 to 7 bits per channel for normal
+        // brightness. Smooth shading then shows as hard contour bands. HIGH is a 16-bit float buffer.
         com.google.android.filament.View.RenderQuality rq = new com.google.android.filament.View.RenderQuality();
-        rq.hdrColorBuffer = high ? com.google.android.filament.View.QualityLevel.HIGH
-                : com.google.android.filament.View.QualityLevel.MEDIUM;
+        rq.hdrColorBuffer = battery ? com.google.android.filament.View.QualityLevel.MEDIUM
+                : com.google.android.filament.View.QualityLevel.HIGH;
         filamentView.setRenderQuality(rq);
+        int wanted = high ? 2048 : battery ? 512 : 1024;
+        if (wanted != shadowMapSize) { shadowMapSize = wanted; buildSun(); }
+        setAmbientOcclusion(ao, aoStrength, aoRadius);
+    }
+
+    /** Ambient occlusion on or off, strength (0 to 4) and radius in scene units. Cheap enough to call while dragging a slider. */
+    public void setAmbientOcclusion(boolean enabled, double strength, double radius) {
+        if (disposed || filamentView == null) return;
+        aoEnabled = enabled;
+        aoIntensity = (float) Math.max(0.0, Math.min(4.0, strength));
+        aoRadius = (float) Math.max(0.05, Math.min(2.0, radius));
         com.google.android.filament.View.AmbientOcclusionOptions occ =
                 new com.google.android.filament.View.AmbientOcclusionOptions();
-        occ.enabled = ao;
-        occ.intensity = (float) Math.max(0.0, aoIntensity);
+        occ.enabled = aoEnabled;
+        occ.intensity = aoIntensity;
+        occ.radius = aoRadius;
         filamentView.setAmbientOcclusionOptions(occ);
+    }
+
+    /** Shadows follow the editor's Shadows preference. */
+    public void setShadows(boolean enabled) {
+        if (disposed || enabled == shadowsOn) return;
+        shadowsOn = enabled;
+        buildSun();
+    }
+
+    private void buildSun() {
+        LightManager lights = engine.getLightManager();
+        if (lights.hasComponent(sunEntity)) lights.destroy(sunEntity);
+        LightManager.ShadowOptions shadows = new LightManager.ShadowOptions();
+        shadows.mapSize = shadowMapSize;
+        shadows.shadowCascades = 1;
+        // The editor scene is small, so a short shadow range keeps every texel of the map on screen.
+        shadows.shadowFar = 40f;
+        new LightManager.Builder(LightManager.Type.DIRECTIONAL)
+                .shadowOptions(shadows)
+                .color(sunColor[0], sunColor[1], sunColor[2])
+                .intensity(sunPower)
+                .direction(sunDir[0], sunDir[1], sunDir[2])
+                .castShadows(shadowsOn)
+                .build(engine, sunEntity);
     }
 
     public void setBackground(double r, double g, double b) {
@@ -241,14 +330,19 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (disposed || camera == null) return;
         // aperture 1, shutter 1.2 s, ISO 100 gives an exposure multiplier of exactly 1.
         camera.setExposure(1.0f, 1.2f, (float) (100.0 * Math.max(0.1, exposure)));
+        sunDir = new float[]{(float) dx, (float) dy, (float) dz};
+        sunColor = new float[]{(float) r, (float) g, (float) b};
+        sunPower = (float) power;
         LightManager lights = engine.getLightManager();
         int sun = lights.getInstance(sunEntity);
-        lights.setDirection(sun, (float) dx, (float) dy, (float) dz);
-        lights.setColor(sun, (float) r, (float) g, (float) b);
-        lights.setIntensity(sun, (float) power);
+        lights.setDirection(sun, sunDir[0], sunDir[1], sunDir[2]);
+        lights.setColor(sun, sunColor[0], sunColor[1], sunColor[2]);
+        lights.setIntensity(sun, sunPower);
         iblIntensity = (float) Math.max(0.0, ambientPower);
         if (ambient == null) installFlatAmbient();
         else ambient.setIntensity(iblIntensity);
+        // The background picture is as bright as the HDRI lighting, like the editor's background intensity.
+        if (skybox != null && Math.abs(skyBoxIntensity - iblIntensity) > 1e-3f) rebuildSkybox();
     }
 
     private void installFlatAmbient() {
@@ -270,6 +364,8 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (previousTexture != null) engine.destroyTexture(previousTexture);
     }
 
+    // ---------------------------------------------------------------- HDRI environment
+
     /**
      * Loads one of the bundled HDRIs (www/hdri/NAME.hdr) as real image-based lighting, the same
      * picture the three.js viewport uses. The heavy filtering runs on a worker thread.
@@ -290,7 +386,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
             String failure = null;
             try (InputStream in = assets.open("www/hdri/" + name + ".hdr")) {
                 source = IblBuilder.decodeHdr(in);
-                ibl = IblBuilder.build(source, 128, 48);
+                ibl = IblBuilder.build(source, 128, 64);
             } catch (Throwable error) {
                 failure = String.valueOf(error.getMessage());
             }
@@ -309,8 +405,6 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
             });
         }, "anora-ibl").start();
     }
-
-    private IblBuilder.Image skySource;
 
     private void installIbl(IblBuilder.Ibl ibl, IblBuilder.Image source) {
         int levels = ibl.levels.length;
@@ -346,27 +440,86 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         ambient.setRotation(new float[]{c, 0, -s, 0, 1, 0, s, 0, c});
     }
 
+    /**
+     * Shows or hides the HDRI as the background. Filament's Skybox cannot be rotated, so the picture is
+     * re-sampled with the current yaw on a worker thread (newest request wins) and swapped in when ready.
+     * The previous background stays visible meanwhile, so turning the HDRI never flashes or stalls a frame.
+     */
     private void updateSky() {
         if (disposed) return;
         if (!showSky || skySource == null) {
-            if (skybox != null) { scene.setSkybox(null); engine.destroySkybox(skybox); skybox = null; }
-            if (skyTexture != null) { engine.destroyTexture(skyTexture); skyTexture = null; }
+            if (skybox != null) {
+                scene.setSkybox(null);
+                engine.destroySkybox(skybox);
+                skybox = null;
+            }
             return;
         }
-        if (skybox != null) return;
-        int size = 256;
-        float[] faces = IblBuilder.buildSkyFaces(skySource, size);
-        skyTexture = new Texture.Builder().width(size).height(size).levels(1)
+        boolean upToDate = skyTexture != null && skyBuiltSource == skySource && Math.abs(skyBuiltYaw - iblYaw) < 1e-4f;
+        if (upToDate) {
+            if (skybox == null || Math.abs(skyBoxIntensity - iblIntensity) > 1e-3f) rebuildSkybox();
+            return;
+        }
+        // Show the old picture straight away if there is one, then replace it when the new one is ready.
+        if (skybox == null && skyTexture != null) rebuildSkybox();
+        requestSkyBuild(skySource, iblYaw);
+    }
+
+    private void requestSkyBuild(IblBuilder.Image source, float yaw) {
+        synchronized (skyLock) {
+            pendingSkySource = source;
+            pendingSkyYaw = yaw;
+            if (skyWorkerRunning) return;
+            skyWorkerRunning = true;
+        }
+        new Thread(this::skyWorker, "anora-sky").start();
+    }
+
+    private void skyWorker() {
+        while (true) {
+            final IblBuilder.Image source;
+            final float yaw;
+            synchronized (skyLock) {
+                if (pendingSkySource == null) { skyWorkerRunning = false; return; }
+                source = pendingSkySource;
+                yaw = pendingSkyYaw;
+                pendingSkySource = null;
+            }
+            float[] faces = null;
+            try { faces = IblBuilder.buildSkyFaces(source, SKY_SIZE, yaw); } catch (Throwable ignored) { }
+            final float[] result = faces;
+            main.post(() -> installSky(source, yaw, result));
+        }
+    }
+
+    private void installSky(IblBuilder.Image source, float yaw, float[] faces) {
+        if (disposed || faces == null || source != skySource || !showSky) return;
+        Texture texture = new Texture.Builder().width(SKY_SIZE).height(SKY_SIZE).levels(1)
                 .format(Texture.InternalFormat.R11F_G11F_B10F)
                 .sampler(Texture.Sampler.SAMPLER_CUBEMAP).build(engine);
         ByteBuffer buffer = ByteBuffer.allocateDirect(faces.length * 4).order(ByteOrder.nativeOrder());
         buffer.asFloatBuffer().put(faces);
         int faceBytes = faces.length / 6 * 4;
-        skyTexture.setImage(engine, 0, new Texture.PixelBufferDescriptor(
+        texture.setImage(engine, 0, new Texture.PixelBufferDescriptor(
                 buffer, Texture.Format.RGB, Texture.Type.FLOAT),
                 new int[]{0, faceBytes, faceBytes * 2, faceBytes * 3, faceBytes * 4, faceBytes * 5});
-        skybox = new Skybox.Builder().environment(skyTexture).intensity(1f).build(engine);
-        scene.setSkybox(skybox);
+        Texture previous = skyTexture;
+        skyTexture = texture;
+        skyBuiltSource = source;
+        skyBuiltYaw = yaw;
+        rebuildSkybox();
+        if (previous != null) engine.destroyTexture(previous);
+        // A newer yaw may have arrived while this one was building.
+        if (Math.abs(skyBuiltYaw - iblYaw) >= 1e-4f) updateSky();
+    }
+
+    private void rebuildSkybox() {
+        if (skyTexture == null) return;
+        Skybox next = new Skybox.Builder().environment(skyTexture).intensity(iblIntensity).build(engine);
+        scene.setSkybox(next);
+        if (skybox != null) engine.destroySkybox(skybox);
+        skybox = next;
+        skyBoxIntensity = iblIntensity;
     }
 
     public int getSurfaceWidth() { return surfaceWidth; }
@@ -379,72 +532,161 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (visible) schedule(); else stopFrames();
     }
 
+    // ---------------------------------------------------------------- objects
+
     /**
-     * Parses a GLB and loads its buffers and textures in small slices between frames, so swapping
-     * the scene never freezes the viewport. The previous asset stays on screen until the new one is ready.
+     * Queues one object's GLB. It is parsed and its buffers and textures are loaded in small slices between
+     * frames, so an update never freezes the viewport. The previous version of the same object stays on
+     * screen until the new one is ready; every other object is untouched.
      */
-    public void loadGlb(byte[] bytes, Runnable done, Consumer<String> failed) {
-        if (disposed || bytes == null || bytes.length < 20) { failed.accept("Empty scene snapshot"); return; }
+    public void loadObject(String id, byte[] bytes, Runnable done, Consumer<String> failed) {
+        if (disposed) { failed.accept("Filament was closed"); return; }
+        if (bytes == null || bytes.length < 20) { failed.accept("Empty object upload for '" + id + "'"); return; }
+        cancelled.remove(id);
+        queue.add(new Job(id, bytes, done, failed));
+        startNext();
+    }
+
+    private void startNext() {
+        if (current != null || disposed) return;
+        Job job = queue.poll();
+        if (job == null) return;
+        current = job;
+        try {
+            ByteBuffer data = ByteBuffer.allocateDirect(job.bytes.length);
+            data.put(job.bytes).flip();
+            FilamentAsset created = assetLoader.createAsset(data);
+            if (created == null) { failCurrent("Filament could not parse the GLB for '" + job.id + "'"); return; }
+            loading = created;
+            resourceLoader.asyncBeginLoad(created);
+            main.post(loadPump);
+        } catch (RuntimeException error) {
+            failCurrent(String.valueOf(error.getMessage()));
+        }
+    }
+
+    private void failCurrent(String message) {
+        Job job = current;
+        current = null;
         if (loading != null) { assetLoader.destroyAsset(loading); loading = null; }
-        ByteBuffer data = ByteBuffer.allocateDirect(bytes.length);
-        data.put(bytes).flip();
-        FilamentAsset created = assetLoader.createAsset(data);
-        if (created == null) { failed.accept("Filament could not parse the GLB snapshot"); return; }
-        loading = created;
-        loadDone = done;
-        loadFailed = failed;
-        resourceLoader.asyncBeginLoad(created);
-        main.post(loadPump);
+        if (job != null) job.failed.accept(message);
+        startNext();
     }
 
     private final Runnable loadPump = new Runnable() {
         @Override public void run() {
-            if (disposed || loading == null) return;
+            if (disposed || current == null || loading == null) return;
             try {
                 resourceLoader.asyncUpdateLoad();
                 if (resourceLoader.asyncGetLoadProgress() < 1.0f) { main.postDelayed(this, 4); return; }
                 FilamentAsset ready = loading;
+                Job job = current;
                 loading = null;
+                current = null;
                 ready.releaseSourceData();
-                if (asset != null) {
-                    scene.removeEntities(asset.getEntities());
-                    assetLoader.destroyAsset(asset);
+                Obj old = objects.remove(job.id);
+                if (old != null) removeFromScene(old);
+                if (old != null) assetLoader.destroyAsset(old.asset);
+                if (cancelled.remove(job.id)) {
+                    assetLoader.destroyAsset(ready);
+                } else {
+                    Obj obj = new Obj(ready);
+                    objects.put(job.id, obj);
+                    if (!hidden.contains(job.id)) addToScene(obj);
+                    // The object may have moved while it was loading: apply its newest transform now.
+                    applyTransform(engine.getTransformManager(), NODE_PREFIX + job.id);
                 }
-                asset = ready;
-                entityByName.clear();
-                scene.addEntities(asset.getEntities());
-                Runnable done = loadDone;
-                loadDone = null;
-                if (done != null) done.run();
+                job.done.run();
                 schedule();
+                startNext();
             } catch (RuntimeException error) {
-                Consumer<String> failed = loadFailed;
-                loadFailed = null;
-                if (failed != null) failed.accept(String.valueOf(error.getMessage()));
+                failCurrent(String.valueOf(error.getMessage()));
             }
         }
     };
 
-    /** Applies local node transforms (column-major 4x4) by glTF node name. Returns how many were applied. */
-    public int setNodeTransforms(String[] names, float[][] matrices) {
-        if (disposed || asset == null) return 0;
-        TransformManager tm = engine.getTransformManager();
-        int applied = 0;
-        for (int i = 0; i < names.length; i++) {
-            Integer cached = entityByName.get(names[i]);
-            if (cached == null) {
-                int entity = asset.getFirstEntityByName(names[i]);
-                cached = entity;
-                entityByName.put(names[i], cached);
-            }
-            if (cached == 0) continue;
-            int instance = tm.getInstance(cached);
-            if (instance == 0) continue;
-            tm.setTransform(instance, matrices[i]);
-            applied++;
-        }
-        return applied;
+    private void addToScene(Obj obj) {
+        if (obj.inScene) return;
+        scene.addEntities(obj.asset.getEntities());
+        obj.inScene = true;
     }
+
+    private void removeFromScene(Obj obj) {
+        if (!obj.inScene) return;
+        scene.removeEntities(obj.asset.getEntities());
+        obj.inScene = false;
+    }
+
+    /** Shows or hides an object without reloading it. */
+    public void setObjectVisible(String id, boolean visible) {
+        if (disposed) return;
+        if (visible) hidden.remove(id); else hidden.add(id);
+        Obj obj = objects.get(id);
+        if (obj == null) return;
+        if (visible) addToScene(obj); else removeFromScene(obj);
+    }
+
+    public void removeObject(String id) {
+        if (disposed) return;
+        hidden.remove(id);
+        latestTransforms.remove(NODE_PREFIX + id);
+        dirtyTransforms.remove(NODE_PREFIX + id);
+        for (java.util.Iterator<Job> it = queue.iterator(); it.hasNext(); ) {
+            Job job = it.next();
+            if (job.id.equals(id)) { it.remove(); job.failed.accept("Removed before it finished loading"); }
+        }
+        if (current != null && current.id.equals(id)) cancelled.add(id);
+        Obj obj = objects.remove(id);
+        if (obj != null) { removeFromScene(obj); assetLoader.destroyAsset(obj.asset); }
+    }
+
+    public void clearObjects() {
+        if (disposed) return;
+        for (String id : new ArrayList<>(objects.keySet())) removeObject(id);
+        if (current != null) cancelled.add(current.id);
+        for (Job job : new ArrayList<>(queue)) removeObject(job.id);
+    }
+
+    /**
+     * Stores node transforms (column-major 4x4, by glTF node name). Safe to call from any thread and never
+     * waits: the matrices are applied on the render thread right before the next frame, newest value wins.
+     */
+    public void queueTransforms(String[] names, float[][] matrices) {
+        for (int i = 0; i < names.length; i++) {
+            latestTransforms.put(names[i], matrices[i]);
+            dirtyTransforms.add(names[i]);
+        }
+    }
+
+    private void applyPendingTransforms() {
+        if (dirtyTransforms.isEmpty()) return;
+        TransformManager tm = engine.getTransformManager();
+        for (String name : new ArrayList<>(dirtyTransforms)) {
+            dirtyTransforms.remove(name);
+            applyTransform(tm, name);
+        }
+    }
+
+    /** Applies the newest stored transform of a node. Returns false when the object is not loaded (yet). */
+    private boolean applyTransform(TransformManager tm, String name) {
+        float[] matrix = latestTransforms.get(name);
+        if (matrix == null) return false;
+        String id = name.startsWith(NODE_PREFIX) ? name.substring(NODE_PREFIX.length()) : name;
+        Obj obj = objects.get(id);
+        if (obj == null) return false;
+        Integer cached = obj.entityByName.get(name);
+        if (cached == null) {
+            cached = obj.asset.getFirstEntityByName(name);
+            obj.entityByName.put(name, cached);
+        }
+        if (cached == 0) return false;
+        int instance = tm.getInstance(cached);
+        if (instance == 0) return false;
+        tm.setTransform(instance, matrix);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- readback and frame loop
 
     /**
      * Renders the currently loaded Filament scene and asynchronously reads back RGBA pixels.
@@ -463,6 +705,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         final int width = surfaceWidth;
         final int height = surfaceHeight;
         final ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
+        applyPendingTransforms();
         if (!renderer.beginFrame(swapChain, System.nanoTime())) {
             // Frame pacing: the GPU is still busy. Try again shortly instead of failing the export.
             if (attempts > 0) surfaceView.postDelayed(() -> captureFrame(callback, attempts - 1), 16);
@@ -504,6 +747,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         running = false;
         if (disposed || surfaceView.getVisibility() != View.VISIBLE ||
                 swapChain == null || !uiHelper.isReadyToRender()) return;
+        applyPendingTransforms();
         if (renderer.beginFrame(swapChain, frameTimeNanos)) {
             renderer.render(filamentView);
             renderer.endFrame();
@@ -529,8 +773,11 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         stopFrames();
         main.removeCallbacksAndMessages(null);
         uiHelper.detach();
+        synchronized (skyLock) { pendingSkySource = null; }
         if (loading != null) assetLoader.destroyAsset(loading);
-        if (asset != null) assetLoader.destroyAsset(asset);
+        for (Obj obj : objects.values()) assetLoader.destroyAsset(obj.asset);
+        objects.clear();
+        queue.clear();
         if (resourceLoader != null) resourceLoader.destroy();
         if (assetLoader != null) assetLoader.destroy();
         if (materialProvider != null) { materialProvider.destroyMaterials(); materialProvider.destroy(); }

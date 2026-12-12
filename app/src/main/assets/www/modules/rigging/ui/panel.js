@@ -120,7 +120,8 @@ export function renderRiggingPanel(host, api, workspace, context = {}) {
         catch(error){window.alert(error.message);}
       });
     }
-\n    if (!bones.length) note(host, 'No bones yet. Add a root bone, then choose it as the parent for child bones.');
+
+    if (!bones.length) note(host, 'No bones yet. Add a root bone, then choose it as the parent for child bones.');
     for (const bone of bones) {
       const depth = bone.depth || 0;
       const row = make('div', { style: 'padding:6px 5px;margin:3px 0;border:1px solid var(--line);border-radius:6px;font-size:12px' }, host);

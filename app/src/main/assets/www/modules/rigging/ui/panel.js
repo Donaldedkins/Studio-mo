@@ -202,6 +202,8 @@ export function renderRiggingPanel(host, api, workspace, context = {}) {
 
   if (workspace.activeSubtab === 'skinning') {
     heading(host, 'Skinning');
-    note(host, 'Automatic weights, manual vertex groups, weight painting, normalization, smoothing and deformation preview are planned. No skinning operation is exposed as functional yet.');
+    note(host, 'Automatic four-bone influence weights and live linear-blend deformation are available for the selected mesh. Bind or rebind after editing the rest pose.');
+    action(host, 'Bind / Rebind selected mesh', () => { try { const result=context.bindToSelectedObject?.(); refresh(); } catch(error) { window.alert(error.message); } }, !!selected);
+    for (const bone of api.getBoneHierarchy(rig.id)) note(host, bone.name + ' · deform group');
   }
 }

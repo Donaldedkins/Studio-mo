@@ -61,6 +61,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/storage.test.mjs tests/frames.test.mjs
       - name: Run Filament live-sync and UI theme tests
         run: node --experimental-default-type=module --test tests/filament-live.test.mjs tests/filament-link.test.mjs tests/ui-theme.test.mjs
+      - name: Run Rigging module behaviour tests
+        run: node --experimental-default-type=module --test tests/rigging.test.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -76,7 +78,7 @@ jobs:
           node --experimental-default-type=module --check app/src/main/assets/www/editor.js
           node --experimental-default-type=module --check app/src/main/assets/www/anim.js
           node --experimental-default-type=module --check app/src/main/assets/www/mesh.js
-          for f in app/src/main/assets/www/modules/*.js; do node --experimental-default-type=module --check "$f"; done
+          find app/src/main/assets/www/modules -type f -name '*.js' -print0 | xargs -0 -r -n1 node --experimental-default-type=module --check
       - name: Enforce approved change scope and progress log
         env:
           BEFORE: ${{ github.event.before }}

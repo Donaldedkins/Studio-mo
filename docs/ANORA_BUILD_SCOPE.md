@@ -61,3 +61,7 @@ All other files and directories remain protected, including manifest, resources,
 6. Review the exact diff. Merge into `anora-trunk` only with explicit approval.
 
 - Native Filament is lazy-initialized only after explicit engine selection. Normal launch and Anora Original stay independent of native Filament/GPU initialization; failures reach the UI as a renderer-unavailable state. Activity pause/resume/dispose are forwarded only when the optional renderer exists.
+
+
+## Current task (2026-12-12): Rigging workspace integration repair
+The Rigging module from PR #4 is being ported selectively onto the current signed `anora-trunk` head. Only the dedicated `modules/rigging/` source, its unit tests, the Rigging page registration in `app.js`, CI test/syntax coverage, and progress/scope documentation are in scope. Preserve the current `.github/workflows/main.yml` signing and release gates and `app/build.gradle` ANORA_VERSION_CODE logic; do not import those files from the older Rigging branch. Live pose/mesh/viewport adapters remain incomplete and must be listed as limitations.

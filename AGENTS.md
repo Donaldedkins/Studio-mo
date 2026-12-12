@@ -1,22 +1,23 @@
 # Agent governance (read; obey)
 
-Repo state is the shared memory. Local/unpushed work is lost to other agents.
+Repo + Git history are shared memory. Local/unpushed work is not recoverable by other agents.
 
 ## START
-1. Read `HANDOFF.md` + latest relevant `WORKLOG.md` entries only.
-2. Check current branch, status, recent commits and related open PRs.
-3. Source may live on feature branches; check open PRs before assuming main is current.
-4. Verify handoff's last commit against branch tip; inspect actual diffs.
-5. Resume its single Next action. Never redo Done/findings or overwrite others.
+1. Read `HANDOFF.md` first.
+2. Check branch, working-tree status, recent commits and related open PRs; confirm the handoff branch is current.
+3. Check feature branches/PRs before assuming `main` contains current source.
+4. Inspect only diffs/files needed for the single `Next action`.
+5. Resume that action; do not repeat verified findings or overwrite another agent's work.
 
 ## RULES
-- Never work on `main`; use task branch + early draft PR.
-- Before risky work: record intent/files/recovery point in HANDOFF + WORKLOG.
-- Log meaningful milestones, decisions, failures, tests and touched paths; include UTC, branch, result, commit SHA and next action when known. Append; never erase history. No secrets.
-- After each coherent unit: inspect diff, run relevant tests, commit + push WIP to task branch; update both records with SHA/results. Do not log every trivial action or reread unchanged history.
-- Before stopping/cutoff: push recoverable WIP; set HANDOFF status (Done/WIP/Blocked), verified commit, tests, risks and exactly one next action. If push fails, state what remains local-only.
-- Next agent verifies repo state before resuming; if records conflict, stop and document discrepancy.
-- No system can recover edits that never reached persistent storage. Frequent pushed checkpoints minimize loss.
+- Use a task branch, never `main`; open/update a draft PR early.
+- `HANDOFF.md` is the sole mutable continuity record. Git commits/messages are the operation history; do not maintain a duplicate worklog.
+- Update HANDOFF before risky work (intent, paths, recovery point) and after each meaningful milestone (result, tests, risks, exactly one next action).
+- For each coherent unit: inspect diff, run relevant tests, commit and push code + updated HANDOFF together. Push WIP checkpoints before long operations or stopping.
+- Do not log trivial actions, duplicate commit hashes, or repeat unchanged findings. Never store secrets.
+- Before stopping: push recoverable work and leave HANDOFF accurate. If push fails, state exactly what remains local-only.
+- A new agent verifies branch tip and repository state before resuming; resolve conflicting state before editing.
+- No instruction can recover edits that never reached GitHub; frequent coherent pushes minimize loss.
 
-## LOG FORMAT
-`UTC | branch | paths | action/result | tests | commit | next`
+## HANDOFF FORMAT
+Goal | Branch/PR | Status | Verified state | Findings | Next action (one) | Tests

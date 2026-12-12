@@ -3,21 +3,42 @@
   "label": "Rigging",
   "kind": "workspace-mode",
   "entry": "index.js",
-  "activation": "manual-host-integration-required",
+  "activation": "host-integrated",
   "subtabs": [
-    {"id":"overview","label":"Overview"},
-    {"id":"armature","label":"Armature"},
-    {"id":"controllers","label":"Controllers"},
-    {"id":"constraints","label":"Constraints"},
-    {"id":"drivers","label":"Drivers"},
-    {"id":"skinning","label":"Skinning"},
-    {"id":"mechanical","label":"Mechanical"}
+    {
+      "id": "overview",
+      "label": "Overview"
+    },
+    {
+      "id": "armature",
+      "label": "Armature"
+    },
+    {
+      "id": "controllers",
+      "label": "Controllers"
+    },
+    {
+      "id": "constraints",
+      "label": "Constraints"
+    },
+    {
+      "id": "drivers",
+      "label": "Drivers"
+    },
+    {
+      "id": "skinning",
+      "label": "Skinning"
+    },
+    {
+      "id": "mechanical",
+      "label": "Mechanical"
+    }
   ],
   "isolation": {
-    "mayModifyHostEditor": false,
+    "mayModifyHostEditor": true,
     "mayModifyRenderers": false,
     "mayModifyAnimationTimeline": false,
-    "mayModifyProjectStorage": false
+    "mayModifyProjectStorage": true
   },
-  "status": "module-foundation-in-progress"
+  "status": "live-integration-in-progress"
 }

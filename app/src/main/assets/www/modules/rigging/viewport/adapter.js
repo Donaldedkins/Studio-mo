@@ -117,7 +117,9 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
    }
    const meshId=String(owner.id)+':'+mesh.uuid;
    api.bindMeshWeights(rig.id,meshId,bind,{maxInfluences:4,falloff:2});
-   skinMeshes.set(meshId,{mesh,owner});
+   const binding=api.getSkinBinding(rig.id,meshId),weights=api.getMeshWeights(rig.id,meshId);
+   const influences=Array.from({length:position.count},(_,i)=>[...weights].filter(([,values])=>values[i]>0).map(([boneId,values])=>[boneId,values[i]]));
+   skinMeshes.set(meshId,{mesh,owner,binding,influences});
    total+=position.count;
   }
   sync();return {meshCount:meshes.length,vertexCount:total};
@@ -145,16 +147,14 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   let changed=0;
   for(const [meshId,entry] of skinMeshes){
    if(entry.owner!==owner||!entry.mesh.parent)continue;
-   const binding=api.getSkinBinding(rig.id,meshId),weights=api.getMeshWeights(rig.id,meshId);
-   if(!binding||!weights)continue;
+   const binding=entry.binding,influences=entry.influences;
+   if(!binding||!influences)continue;
    const mesh=entry.mesh,attr=mesh.geometry.attributes.position;
    mesh.updateWorldMatrix(true,false);
    const toOwner=mesh.matrixWorld.clone().premultiply(owner.root.matrixWorld.clone().invert());
    const fromOwner=toOwner.clone().invert();
-   const vertexWeights=new Array(weights.size);
    for(let i=0;i<binding.vertexCount;i++){
-    let wi=0;for(const [boneId,values] of weights)vertexWeights[wi++]=[boneId,values[i]];
-    const deformed=blendSkinVertex(THREE,[binding.positions[i*3],binding.positions[i*3+1],binding.positions[i*3+2]],vertexWeights,transforms);
+    const deformed=blendSkinVertex(THREE,[binding.positions[i*3],binding.positions[i*3+1],binding.positions[i*3+2]],influences[i],transforms);
     const local=new THREE.Vector3(deformed[0],deformed[1],deformed[2]).applyMatrix4(fromOwner);
     attr.setXYZ(i,local.x,local.y,local.z);
    }
@@ -162,7 +162,8 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   }
   return changed;
  }
-\n
+
+
  function solveIK(rootBoneId,midBoneId,target,pole=[0,0,1]){
   const rig=getRig(),api=getRiggingModule?.();
   if(!rig||!api)throw new Error('Create a rig before solving IK');
@@ -188,7 +189,8 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRi
   sync();updateSkinning();
   return solved;
  }
-\n function attachPivot(){
+
+ function attachPivot(){
   if(gizmo.object===pivot)gizmo.detach();
   if(!selected||!selectedKind)return;
   const rig=getRig();if(!rig)return;

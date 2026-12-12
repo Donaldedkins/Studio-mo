@@ -5,8 +5,9 @@ Repo state is the shared memory. Local/unpushed work is lost to other agents.
 ## START
 1. Read `HANDOFF.md` + latest relevant `WORKLOG.md` entries only.
 2. Check current branch, status, recent commits and related open PRs.
-3. Verify handoff's last commit against branch tip; inspect actual diffs.
-4. Resume its single Next action. Never redo Done/findings or overwrite others.
+3. Source may live on feature branches; check open PRs before assuming main is current.
+4. Verify handoff's last commit against branch tip; inspect actual diffs.
+5. Resume its single Next action. Never redo Done/findings or overwrite others.
 
 ## RULES
 - Never work on `main`; use task branch + early draft PR.

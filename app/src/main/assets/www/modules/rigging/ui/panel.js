@@ -62,14 +62,14 @@ export function renderRiggingPanel(host, api, workspace, context = {}) {
 
   if (workspace.activeSubtab === 'overview') {
     heading(host, 'Workspace overview');
-    note(host, 'The Rigging workspace is now registered in Anora. Its authoring data is isolated in modules/rigging and is not yet connected to the live deformation, transform evaluation, undo history or project save format.');
+    note(host, 'Rigging is connected to the live viewport: bones and controller widgets can be selected, controller TRS animates, weighted mesh deformation updates, two-bone IK can pose limbs, and the active rig is saved with Anora projects.');
     action(host, 'Open Armature', () => { workspace.selectSubtab('armature'); refresh(); });
     action(host, 'Open Constraints', () => { workspace.selectSubtab('constraints'); refresh(); });
     action(host, 'Open Drivers', () => { workspace.selectSubtab('drivers'); refresh(); });
     heading(host, 'Implementation status');
     const status = api.getConstraintImplementationStatus();
     note(host, 'Implemented transform evaluators: ' + status.implemented.map(labelOf).join(', ') + '.');
-    note(host, 'IK, path, skinning and mechanical joint solvers remain planned and are not exposed as working controls.');
+    note(host, 'Continuous IK targets, IK/FK switching, imported armature retargeting, weight-paint UI and full rig edit history remain in development.');
     return;
   }
 

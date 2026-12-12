@@ -33,6 +33,15 @@ The living record of how far the project is. Read it when you arrive; add an ent
 
 ## Log
 
+## 2026-12-12 - Fix "App not installed" on upgrade (who: Claude)
+- Branch: `anora-fix-upgrade-signing` (from `anora-trunk`).
+- Cause: every published APK (checked 99, 101, 163, 169, 177, 183, 311) was signed with a different key. Gradle never read `~/.android/debug.keystore`; on the CI runner it looked elsewhere and generated a new key during each build. The repository secret was written but not used. versionCode was also stuck at 9.
+- Changed: `app/build.gradle` takes the keystore path from `ANORA_KEYSTORE` and versionCode from the CI run number; the workflow passes both and fails the build if the APK certificate differs from the keystore certificate.
+- One-time cost: builds up to 311 cannot be updated (their keys no longer exist). Uninstall once, then later builds install over each other.
+- Tested: see CI on this branch.
+- Not done: there is no in-app update checker (the app has no internet permission). Projects cannot be exported as project files, only the scene as GLB.
+- Next: merge to `anora-trunk` after approval; confirm on the phone that the second release installs over the first.
+
 ## 2026-12-12 - Filament: per-object live sync, no 16 MB limit, smooth shading, live AO (who: Claude)
 - Branch: `anora-filament-live-v2` (from `anora-trunk`, build 178 code). Not yet tested on a device.
 - Problem reported from the phone: Filament looked sharp with odd polygons; scene, material, normal-map and HDRI changes did not show live; entering Filament failed with "scene snapshot exceeds 16 MB mobile transfer limit"; the viewport froze, in both render modes.

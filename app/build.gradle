@@ -6,8 +6,23 @@ android {
         applicationId 'com.anora.three'
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName '0.9'
+        // CI passes the run number, so every published build is newer than the one before.
+        def build = (System.getenv('ANORA_VERSION_CODE') ?: '9') as int
+        versionCode build
+        versionName "0.9.${build}"
+    }
+    signingConfigs {
+        debug {
+            // Name the key explicitly. Left to itself Gradle looks under XDG_CONFIG_HOME on CI
+            // runners and silently creates a new key, so upgrades fail with "App not installed".
+            def keystore = System.getenv('ANORA_KEYSTORE')
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

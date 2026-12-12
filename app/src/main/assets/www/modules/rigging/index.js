@@ -60,6 +60,20 @@ const vector3 = (value, fallback = [0, 0, 0]) => {
   return v.slice();
 };
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+function sampleVectorKeys(keys, frame, fallback) {
+  if (!Array.isArray(keys) || !keys.length) return fallback.slice();
+  const sorted = keys.slice().sort((a,b) => a.frame-b.frame);
+  if (frame <= sorted[0].frame) return sorted[0].value.slice();
+  const last = sorted[sorted.length-1];
+  if (frame >= last.frame) return last.value.slice();
+  for (let i=0;i<sorted.length-1;i++) {
+    const a=sorted[i], b=sorted[i+1];
+    if (frame<a.frame || frame>b.frame) continue;
+    const t=(frame-a.frame)/(b.frame-a.frame || 1);
+    return a.value.map((v,j)=>v+(b.value[j]-v)*t);
+  }
+  return fallback.slice();
+}
 
 /** Signed rolling angle in radians. Positive distance rolls forward; negative reverses. */
 export function wheelRotationFromDistance(signedDistance, wheelRadius) {
@@ -200,14 +214,20 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     const shape = options.shape || ControllerShape.CIRCLE;
     if (!allShapes.has(shape)) throw new TypeError('Unsupported controller shape: ' + shape);
     const id = makeId('controller');
+    const bone = rig.bones.get(options.boneId);
+    bone.restHead = bone.restHead || bone.head.slice();
+    bone.restTail = bone.restTail || bone.tail.slice();
+    const initialSize = Number.isFinite(options.size) && options.size > 0 ? options.size : 0.16;
+    const initialOffset = vector3(options.offset), initialRotation = vector3(options.rotation);
     const controller = {
-      id, boneId: options.boneId, shape,
-      size: Number.isFinite(options.size) && options.size > 0 ? options.size : 1,
+      id, name: String(options.name || bone.name + ' Control'), boneId: options.boneId, shape,
+      size: initialSize, baseSize: initialSize,
       color: String(options.color || '#ff9f43'),
-      offset: vector3(options.offset),
-      rotation: vector3(options.rotation),
+      offset: initialOffset, baseOffset: initialOffset.slice(),
+      rotation: initialRotation, baseRotation: initialRotation.slice(),
       visible: options.visible !== false,
       customCurve: shape === ControllerShape.CUSTOM_CURVE ? (options.customCurve || []) : null,
+      keyframes: { location: [], rotation: [], scale: [] },
     };
     rig.controllers.set(id, controller);
     notify('controller-added', { rigId: rig.id, controllerId: id });
@@ -221,6 +241,70 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
     return createControllerGeometry(controller.shape, {
       size: controller.size, offset: controller.offset, points: controller.customCurve,
     });
+  }
+
+  function keyframeController(rigId, controllerId, frame) {
+    const rig = requireRig(rigId), controller = rig.controllers.get(controllerId);
+    if (!controller) throw new Error('Controller not found');
+    if (!Number.isFinite(frame)) throw new TypeError('Frame must be finite');
+    const put = (channel, value) => {
+      const keys = controller.keyframes[channel];
+      const key = { frame, value: Array.isArray(value) ? value.slice() : value, interpolation: 'linear' };
+      const index = keys.findIndex(k => k.frame === frame);
+      if (index >= 0) keys[index] = key; else keys.push(key);
+      keys.sort((a,b) => a.frame-b.frame);
+    };
+    put('location', controller.offset);
+    put('rotation', controller.rotation);
+    put('scale', [controller.size, controller.size, controller.size]);
+    notify('controller-keyed', { rigId: rig.id, controllerId, frame });
+    return controller.keyframes;
+  }
+
+  function evaluateRigAnimation(rigId, frame) {
+    const rig = requireRig(rigId);
+    if (!Number.isFinite(frame)) throw new TypeError('Frame must be finite');
+    for (const controller of rig.controllers.values()) {
+      const keys = controller.keyframes || {};
+      controller.offset = sampleVectorKeys(keys.location, frame, controller.baseOffset || [0,0,0]);
+      controller.rotation = sampleVectorKeys(keys.rotation, frame, controller.baseRotation || [0,0,0]);
+      const scale = sampleVectorKeys(keys.scale, frame, [controller.baseSize || controller.size || 0.16]);
+      controller.size = Math.max(0.02, Number(scale[0]) || 0.16);
+    }
+    notify('rig-animation-evaluated', { rigId: rig.id, frame });
+    return rig.controllers.size;
+  }
+
+  function generateBasicCharacterRig(rigId, dimensions = {}) {
+    const rig = requireRig(rigId);
+    if (rig.bones.size) throw new Error('This rig already contains bones');
+    const height = Math.max(0.2, Number(dimensions.height) || 2);
+    const width = Math.max(0.1, Number(dimensions.width) || height * 0.45);
+    const depth = Math.max(0.1, Number(dimensions.depth) || height * 0.2);
+    const center = vector3(dimensions.center, [0,0,0]);
+    const x=center[0], y=center[1]-height/2, z=center[2];
+    const hip=y+height*.52, chest=y+height*.73, neck=y+height*.86, crown=y+height*.98;
+    const bone=(name,head,tail,parentId=null,connected=false)=>{
+      const b=addBone(rig.id,{name,head,tail,parentId,connected,role:'deform'});
+      addController(rig.id,{boneId:b.id,shape:'circle',size:Math.max(.07,width*.11),color:'#ff9f43'});
+      return b;
+    };
+    const pelvis=bone('Pelvis',[x,hip,z],[x,chest,z]);
+    const spine=bone('Spine',[x,chest,z],[x,neck,z],pelvis.id,true);
+    bone('Neck and Head',[x,neck,z],[x,crown,z],spine.id,true);
+    for (const side of [-1,1]) {
+      const suffix=side<0?'L':'R', sx=x+side*width*.18, ex=x+side*width*.36, wx=x+side*width*.49;
+      const shoulder=bone('Upper Arm.'+suffix,[sx,chest-height*.035,z],[ex,chest-height*.13,z],spine.id,false);
+      bone('Forearm.'+suffix,[ex,chest-height*.13,z],[wx,chest-height*.23,z],shoulder.id,true);
+      const hx=x+side*width*.105, knee=y+height*.29, ankle=y+height*.075;
+      const thigh=bone('Thigh.'+suffix,[hx,hip,z],[hx+side*width*.025,knee,z],pelvis.id,false);
+      const shin=bone('Shin.'+suffix,[hx+side*width*.025,knee,z],[hx+side*width*.025,ankle,z],thigh.id,true);
+      bone('Foot.'+suffix,[hx+side*width*.025,ankle,z],[hx+side*width*.025,ankle,z+depth*.45],shin.id,true);
+    }
+    rig.metadata.generated='basic-humanoid-template';
+    rig.metadata.generatedFor=dimensions.objectName||null;
+    notify('basic-rig-generated',{rigId:rig.id,boneCount:rig.bones.size,controllerCount:rig.controllers.size});
+    return rig;
   }
 
   function addConstraint(rigId, options = {}) {
@@ -436,7 +520,7 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
       version: RIGGING_MODULE_VERSION,
       id: rig.id, name: rig.name, profile: rig.profile,
       bones: [...rig.bones.values()].map(b => ({ ...b, head: b.head.slice(), tail: b.tail.slice() })),
-      controllers: [...rig.controllers.values()].map(c => ({ ...c, offset: c.offset.slice(), rotation: c.rotation.slice() })),
+      controllers: [...rig.controllers.values()].map(c => ({ ...c, offset: c.offset.slice(), rotation: c.rotation.slice(), baseOffset: c.baseOffset.slice(), baseRotation: c.baseRotation.slice(), keyframes: JSON.parse(JSON.stringify(c.keyframes)) })),
       constraints: rig.constraints.map(c => ({ ...c, settings: { ...c.settings } })),
       drivers: rig.drivers.map(d => ({ ...d, target: { ...d.target }, variables: d.variables.map(v => ({ ...v })) })),
       skinBindings: [...rig.skinBindings.values()].map(b => ({ meshId: b.meshId, vertexCount: b.vertexCount, positions: b.positions.slice(), weights: [...b.weights].map(([id, values]) => ({ boneId: id, values: Array.from(values) })) })),
@@ -447,7 +531,8 @@ export function createRiggingModule({ onChange = () => {} } = {}) {
   return Object.freeze({
     state, createRig, getRig, removeRig, setActiveRig,
     addBone, removeBone, reparentRigBone, mirrorRigBones, getBoneHierarchy,
-    addController, getControllerGeometry, addConstraint, updateConstraint, removeConstraint, addDriver,
+    addController, getControllerGeometry, keyframeController, evaluateRigAnimation, generateBasicCharacterRig,
+    addConstraint, updateConstraint, removeConstraint, addDriver,
     addWheelRollDriver, setDriverControl, keyframeDriverControl, evaluateWheelRollDriver,
     bindMeshWeights, paintMeshWeights, normalizeMeshWeights, getMeshWeights, solveTwoBoneIK,
     evaluateConstraints, evaluatePropertyDriver, getDependencyGraph, getConstraintImplementationStatus, serialize,

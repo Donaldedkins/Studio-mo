@@ -1,3 +1,8 @@
+## 2026-12-12 - IK selector refinement (who: ChatGPT)
+- The IK child-bone dropdown now refreshes when the selected root bone changes; the default target starts at the selected child's endpoint.
+- Separate development branch and Claude's original Build 331 remain preserved.
+- Latest Android validation is queued behind the prior branch build.
+
 ## 2026-12-12 - Rig control selection, undo and stable pose values (who: ChatGPT)
 - Viewport taps now select controller widgets independently from octahedral bones.
 - Bone/controller TRS drag commits are recorded in Anora's existing undo/redo stack.

@@ -109,10 +109,18 @@ export function renderRiggingPanel(host, api, workspace, context = {}) {
     if (bones.length >= 2) {
       heading(host, 'Two-bone IK pose');
       let rootIkId=bones[0].id, midIkId=bones.find(b=>b.parentId===rootIkId)?.id||bones[1].id;
-      select(host,bones.map(b=>[b.id,'Root · '+b.name]),rootIkId,v=>{rootIkId=v;midIkId=bones.find(b=>b.parentId===v)?.id||midIkId;});
-      select(host,bones.filter(b=>b.parentId===rootIkId).map(b=>[b.id,'Child · '+b.name]),midIkId,v=>{midIkId=v;});
+      let childSelect;
+      select(host,bones.map(b=>[b.id,'Root · '+b.name]),rootIkId,v=>{
+        rootIkId=v;
+        const children=bones.filter(b=>b.parentId===v);
+        midIkId=children[0]?.id||'';
+        childSelect.replaceChildren(...children.map(b=>new Option('Child · '+b.name,b.id)));
+        childSelect.value=midIkId;
+      });
+      childSelect=select(host,bones.filter(b=>b.parentId===rootIkId).map(b=>[b.id,'Child · '+b.name]),midIkId,v=>{midIkId=v;});
       action(host,'Solve IK to target…',()=>{
-        const targetRaw=window.prompt('Target position in rig-local XYZ','0,1,0');if(targetRaw===null)return;
+        const defaultTarget=bones.find(b=>b.id===midIkId)?.tail.join(',')||'0,1,0';
+        const targetRaw=window.prompt('Target position in rig-local XYZ',defaultTarget);if(targetRaw===null)return;
         const poleRaw=window.prompt('Pole position in rig-local XYZ','0,0,1');if(poleRaw===null)return;
         const target=targetRaw.split(',').map(Number),pole=poleRaw.split(',').map(Number);
         if(target.length!==3||pole.length!==3||![...target,...pole].every(Number.isFinite))return window.alert('Enter three finite numbers for target and pole.');

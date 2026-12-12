@@ -1,3 +1,10 @@
+## 2026-12-12 - Two-bone IK pose application (who: ChatGPT)
+- Branch: `anora-rigging-completion-2026-12-12`; Claude's source branch and Build 331 remain untouched.
+- Added a live IK pose action to the Armature subtab. Users select a parent/child bone pair, enter target and pole positions in rig-local coordinates, and the existing two-bone solver's result is applied to the corresponding controller transforms; weighted mesh deformation is refreshed.
+- This is a one-shot pose solve. Continuous target/pole tracking, IK constraint evaluation during every animation frame, IK/FK switching and pole widgets remain unfinished.
+- Validation/build: latest isolated branch workflow pending; no APK claimed ready.
+- Remaining: persistence, imported rigs, weight-paint UI, undo integration, CI and device verification.
+
 ## 2026-12-12 - Live weighted skinning continuation (who: ChatGPT)
 - Branch: `anora-rigging-completion-2026-12-12`, created from the December 12 Claude-side rigging source commit; original branch and source commit remain unchanged.
 - Changed: connected the existing automatic normalized vertex weights to live Three.js mesh geometry; added weighted bone-matrix blending in owner-local space; connected controller animation evaluation and direct controller dragging to deformation updates; added Bind/Rebind actions and a 150,000-vertex per-mesh mobile safety ceiling; exposed defensive skin-binding snapshots.

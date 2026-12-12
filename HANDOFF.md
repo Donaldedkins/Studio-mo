@@ -42,3 +42,11 @@ Fix Filament integration in Anora (Studio-mo).
 - Commits: `8b93ecc6303faf71d2edef50dbf21bd4c477fe34` (CLAUDE.md), `f90b0fa31f7b2d61b25589b7142f33c364803378` (AGENTS.md), `63e3e560693573d1b3b668d437d95eafeb76ab1b` (WORKLOG.md).
 - Verification complete: `CLAUDE.md` and `AGENTS.md` are identical; `WORKLOG.md` and this handoff are present; PR #5 remains open/draft and unmerged.
 - Next action for the next agent: read this file and `WORKLOG.md`, then inspect the task-specific branch and open PRs before resuming any Anora work.
+
+
+## Governance optimization (2026-12-12)
+- Compressed `CLAUDE.md` and `AGENTS.md` into the same concise protocol; content verified identical.
+- Reduced repeated context reads and trivial logging; retained meaningful operation records, pre-risk notes, pushed WIP checkpoints, test/commit evidence and crash-recovery limits.
+- Documentation-only; no Anora code or builds changed.
+- Commits: `9d93baf71aff14dae59d14ab43d249775dc9a41c` (`CLAUDE.md`), `bc7bcd297da4fb588e94d4c62a4dc8978f5d9218` (`AGENTS.md`), `802bbe561947c17b90b5bd2eba5d0fe31139d9eb` (`WORKLOG.md`).
+- Next action: review PR #5; do not merge without authorization.

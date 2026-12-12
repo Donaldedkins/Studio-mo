@@ -142,3 +142,15 @@ test('Rigging API binds, paints, normalizes and serializes mesh weight groups', 
   assert.equal(serialized.skinBindings[0].weights.length,2);
   assert.equal(api.readyForEditorIntegration,false);
 });
+
+test('bone viewport TRS math translates, rotates and scales selected endpoints', async () => {
+ const {transformBoneEndpoints}=await import('../app/src/main/assets/www/modules/rigging/viewport/adapter.js');
+ const T=await import('../app/src/main/assets/www/lib/three.module.js');
+ const before={position:new T.Vector3(),quaternion:new T.Quaternion(),scale:new T.Vector3(1,1,1)};
+ const moved=transformBoneEndpoints(T,[0,0,0],[0,1,0],'translate',before,{position:new T.Vector3(2,0,0),quaternion:new T.Quaternion(),scale:new T.Vector3(1,1,1)});
+ assert.deepEqual(moved,{head:[2,0,0],tail:[2,1,0]});
+ const rotated=transformBoneEndpoints(T,[0,0,0],[0,1,0],'rotate',before,{position:new T.Vector3(),quaternion:new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),Math.PI/2),scale:new T.Vector3(1,1,1)});
+ assert.ok(Math.abs(rotated.tail[0]+1)<1e-6&&Math.abs(rotated.tail[1])<1e-6);
+ const scaled=transformBoneEndpoints(T,[0,0,0],[0,1,0],'scale',before,{position:new T.Vector3(),quaternion:new T.Quaternion(),scale:new T.Vector3(1,2,1)});
+ assert.deepEqual(scaled.tail,[0,2,0]);
+});

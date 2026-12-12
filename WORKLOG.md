@@ -1,1 +1,0 @@
-2026-12-12T00:00Z | add-agent-continuity-rules | HANDOFF.md,WORKLOG.md,CLAUDE.md,AGENTS.md | Rewrote handoff; collapsed log; added feature-branch discovery rule; inspected main and PR #2/#4 | Docs checks only; no code/build tests | 5cd4f27e28c9446e59580e76e79c156f08abd2b0 | Read PR #2 diff; classify fixed vs remaining issues; avoid duplicates.

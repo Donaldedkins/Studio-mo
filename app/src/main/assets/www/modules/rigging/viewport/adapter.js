@@ -28,14 +28,15 @@ function rotateEuler(THREE,v,e){
  const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(e[0]||0,e[1]||0,e[2]||0,'XYZ'));
  return v.applyQuaternion(q);
 }
-export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onChange}){
+export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,getRiggingModule,onChange}){
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();
  let owner=null,group=null,pivot=null,selected=null,selectedKind=null,drag=null;
+ const skinMeshes=new Map();
  const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.7,metalness:0,side:THREE.DoubleSide,depthTest:false,depthWrite:false});
  const normal=mat(0xcbd2dc),active=mat(0xffa329),control=mat(0x69c8ff);
  const controllerMaterials=new Map();
  const controllerMaterial=c=>{if(!controllerMaterials.has(c))controllerMaterials.set(c,new THREE.LineBasicMaterial({color:c,depthTest:false,depthWrite:false,transparent:true}));return controllerMaterials.get(c);};
- function clear(){if(group){group.traverse(n=>{if(n.geometry)n.geometry.dispose();});group.removeFromParent();}group=null;pivot=null;}
+ function clear(){if(group){group.traverse(n=>{if(n.geometry)n.geometry.dispose();});group.removeFromParent();}group=null;pivot=null;skinMeshes.clear();}
  function setOwner(o){
   if(owner===o){sync();return;}
   if(gizmo.object===pivot)gizmo.detach();clear();owner=o||null;selected=null;selectedKind=null;
@@ -85,7 +86,77 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onCha
   for(const b of rig.bones.values())group.add(makeBoneMesh(b,rig));
   for(const c of rig.controllers.values()){const widget=makeController(c,rig);if(widget)group.add(widget);}
  }
- function attachPivot(){
+
+ function bindMeshes(){
+  if(!owner)throw new Error('Select a mesh object before binding');
+  const rig=getRig(),api=getRiggingModule?.();
+  if(!rig||!api)throw new Error('Create a rig before binding the mesh');
+  owner.root.updateMatrixWorld(true);
+  const meshes=[];
+  owner.root.traverse(node=>{if(node.isMesh&&node.geometry?.attributes?.position)meshes.push(node);});
+  if(!meshes.length)throw new Error('The selected object contains no deformable mesh geometry');
+  let total=0;
+  for(const mesh of meshes){
+   const position=mesh.geometry.attributes.position;
+   if(position.count>150000)throw new Error('This mesh exceeds the 150,000 vertex mobile skinning limit');
+   mesh.updateWorldMatrix(true,false);
+   const bind=[];
+   for(let i=0;i<position.count;i++){
+    const p=new THREE.Vector3().fromBufferAttribute(position,i);
+    mesh.localToWorld(p);owner.root.worldToLocal(p);
+    bind.push(p.x,p.y,p.z);
+   }
+   const meshId=String(owner.id)+':'+mesh.uuid;
+   api.bindMeshWeights(rig.id,meshId,bind,{maxInfluences:4,falloff:2});
+   skinMeshes.set(meshId,{mesh,bindPositions:bind,original:position.array.slice(),owner});
+   total+=position.count;
+  }
+  sync();return {meshCount:meshes.length,vertexCount:total};
+ }
+ function updateSkinning(){
+  const rig=getRig(),api=getRiggingModule?.();
+  if(!owner||!rig||!api||!skinMeshes.size)return 0;
+  owner.root.updateMatrixWorld(true);
+  const yAxis=new THREE.Vector3(0,1,0),zero=new THREE.Vector3();
+  const transforms=new Map();
+  for(const bone of rig.bones.values()){
+   const restHead=bone.restHead||bone.head,restTail=bone.restTail||bone.tail;
+   const posed=transformedBone(bone,rig);
+   const restDir=vec(THREE,restTail).sub(vec(THREE,restHead));
+   const poseDir=posed.tail.clone().sub(posed.head);
+   if(restDir.lengthSq()<1e-12||poseDir.lengthSq()<1e-12)continue;
+   const restQ=new THREE.Quaternion().setFromUnitVectors(yAxis,restDir.clone().normalize());
+   const poseQ=new THREE.Quaternion().setFromUnitVectors(yAxis,poseDir.clone().normalize());
+   const deltaQ=poseQ.multiply(restQ.invert());
+   const matrix=new THREE.Matrix4().compose(posed.head,deltaQ,new THREE.Vector3(1,1,1));
+   const inverseRest=new THREE.Matrix4().makeTranslation(-restHead[0],-restHead[1],-restHead[2]);
+   matrix.multiply(inverseRest);
+   transforms.set(bone.id,matrix);
+  }
+  let changed=0;
+  for(const [meshId,entry] of skinMeshes){
+   if(entry.owner!==owner||!entry.mesh.parent)continue;
+   const binding=api.getSkinBinding(rig.id,meshId),weights=api.getMeshWeights(rig.id,meshId);
+   if(!binding||!weights)continue;
+   const mesh=entry.mesh,attr=mesh.geometry.attributes.position;
+   mesh.updateWorldMatrix(true,false);
+   const toOwner=mesh.matrixWorld.clone().premultiply(owner.root.matrixWorld.clone().invert());
+   const fromOwner=toOwner.clone().invert();
+   const p=new THREE.Vector3(),out=new THREE.Vector3(),weighted=new THREE.Vector3();
+   for(let i=0;i<binding.vertexCount;i++){
+    p.fromArray(binding.positions,i*3);weighted.set(0,0,0);let sum=0;
+    for(const [boneId,values] of weights){
+     const w=values[i],matrix=transforms.get(boneId);
+     if(w>0&&matrix){out.copy(p).applyMatrix4(matrix);weighted.addScaledVector(out,w);sum+=w;}
+    }
+    if(sum<1e-8)weighted.copy(p);else if(sum<.9999)weighted.addScaledVector(p,1-sum);
+    weighted.applyMatrix4(fromOwner);attr.setXYZ(i,weighted.x,weighted.y,weighted.z);
+   }
+   attr.needsUpdate=true;mesh.geometry.computeVertexNormals();mesh.geometry.computeBoundingSphere();changed+=binding.vertexCount;
+  }
+  return changed;
+ }
+\n function attachPivot(){
   if(gizmo.object===pivot)gizmo.detach();
   if(!selected||!selectedKind)return;
   const rig=getRig();if(!rig)return;
@@ -143,7 +214,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onCha
   draw();
  });
  return Object.freeze({
-  setOwner,sync,pick,selectBone,selectController,
+  setOwner,sync,pick,selectBone,selectController,bindMeshes,updateSkinning,
   getSelectedBone:()=>selectedKind==='bone'?getRig()?.bones.get(selected)||null:null,
   getSelectedController:()=>selectedKind==='controller'?getRig()?.controllers.get(selected)||null:null,
   getSelectedType:()=>selectedKind,

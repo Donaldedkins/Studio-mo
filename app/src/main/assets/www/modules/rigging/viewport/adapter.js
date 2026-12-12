@@ -48,7 +48,6 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onCha
   const head=vec(THREE,rh),direction=vec(THREE,rt).sub(head);
   if(c){
    head.add(vec(THREE,c.offset||[0,0,0]));
-   direction.multiplyScalar(Number(c.size)||1);
    rotateEuler(THREE,direction,c.rotation||[0,0,0]);
   }
   return {head,tail:head.clone().add(direction)};
@@ -67,7 +66,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onCha
   const b=rig.bones.get(c.boneId);if(!b||c.visible===false)return null;
   const {head}=transformedBone(b,rig);
   const root=new THREE.Group();root.name='Rig controller '+(c.name||c.id);
-  root.position.copy(head).add(vec(THREE,c.offset||[0,0,0]));
+  root.position.copy(vec(THREE,b.restHead||b.head)).add(vec(THREE,c.offset||[0,0,0]));
   root.rotation.set(...(c.rotation||[0,0,0]));
   const s=Number(c.size)||1;root.scale.setScalar(s);
   root.userData.controllerId=c.id;root.userData.helper=true;
@@ -96,7 +95,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onCha
    const {head}=transformedBone(b,rig);pivot.position.copy(head);pivot.rotation.set(0,0,0);pivot.scale.set(1,1,1);
   }else{
    const c=rig.controllers.get(selected),b=c&&rig.bones.get(c.boneId);if(!c||!b)return;
-   const {head}=transformedBone(b,rig);pivot.position.copy(head).add(vec(THREE,c.offset||[0,0,0]));
+   pivot.position.copy(vec(THREE,b.restHead||b.head)).add(vec(THREE,c.offset||[0,0,0]));
    pivot.rotation.set(...(c.rotation||[0,0,0]));pivot.scale.setScalar(Number(c.size)||1);
   }
   gizmo.attach(pivot);
@@ -126,7 +125,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onCha
   if(drag.kind==='bone'){
    const b=rig.bones.get(drag.id);if(!b)return;
    const n=transformBoneEndpoints(THREE,drag.head,drag.tail,gizmo.getMode?gizmo.getMode():gizmo.mode,drag,{position:pivot.position.clone(),quaternion:pivot.quaternion.clone(),scale:pivot.scale.clone()});
-   b.head=n.head;b.tail=n.tail;onChange?.({type:'bone',item:b});
+   b.head=n.head;b.tail=n.tail;if(b.restHead){b.restHead=n.head.slice();b.restTail=n.tail.slice();}onChange?.({type:'bone',item:b});
   }else{
    const c=rig.controllers.get(drag.id);if(!c)return;
    const b=rig.bones.get(c.boneId);if(!b)return;
@@ -135,7 +134,7 @@ export function createRigViewportAdapter({THREE,camera,canvas,gizmo,getRig,onCha
    c.offset=arr(pivot.position.clone().sub(base));
    c.rotation=[pivot.rotation.x,pivot.rotation.y,pivot.rotation.z];
    c.size=Math.max(.02,pivot.scale.x);
-   const dir=vec(THREE,b.restTail).sub(base).multiplyScalar(c.size);
+   const dir=vec(THREE,b.restTail).sub(base);
    rotateEuler(THREE,dir,c.rotation);
    b.head=arr(base.clone().add(vec(THREE,c.offset)));
    b.tail=arr(vec(THREE,b.head).add(dir));

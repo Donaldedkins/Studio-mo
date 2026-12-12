@@ -154,3 +154,37 @@ test('bone viewport TRS math translates, rotates and scales selected endpoints',
  const scaled=transformBoneEndpoints(T,[0,0,0],[0,1,0],'scale',before,{position:new T.Vector3(),quaternion:new T.Quaternion(),scale:new T.Vector3(1,2,1)});
  assert.deepEqual(scaled.tail,[0,2,0]);
 });
+
+
+test('basic character rig generation creates an octahedral-bone skeleton with separate controls', () => {
+  const api = createRiggingModule();
+  const rig = api.createRig('Generated');
+  api.generateBasicCharacterRig(rig.id, { height: 2, width: 1, depth: .4 });
+  assert.ok(rig.bones.size >= 10);
+  assert.equal(rig.controllers.size, rig.bones.size);
+  for (const controller of rig.controllers.values()) {
+    assert.ok(rig.bones.has(controller.boneId));
+    assert.equal(controller.shape, 'circle');
+    assert.ok(controller.keyframes);
+  }
+});
+
+test('controller animation keys evaluate location, rotation and widget scale independently', () => {
+  const api = createRiggingModule();
+  const rig = api.createRig('Animated controls');
+  const bone = api.addBone(rig.id, { name: 'Hand', head: [0,0,0], tail: [0,1,0] });
+  const controller = api.addController(rig.id, { boneId: bone.id, shape: ControllerShape.CIRCLE, size: .2 });
+  controller.offset = [0,0,0];
+  api.keyframeController(rig.id, controller.id, 1);
+  controller.offset = [2,0,0];
+  controller.rotation = [0,0,Math.PI];
+  controller.size = .4;
+  api.keyframeController(rig.id, controller.id, 11);
+  api.evaluateRigAnimation(rig.id, 6);
+  assert.deepEqual(controller.offset, [1,0,0]);
+  assert.ok(Math.abs(controller.rotation[2] - Math.PI/2) < 1e-8);
+  assert.ok(Math.abs(controller.size - .3) < 1e-8);
+  api.evaluateRigAnimation(rig.id, 1);
+  assert.deepEqual(controller.offset, [0,0,0]);
+  assert.equal(api.serialize(rig.id).controllers[0].keyframes.location.length, 2);
+});

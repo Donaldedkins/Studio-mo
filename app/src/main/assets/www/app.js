@@ -698,6 +698,10 @@ function applyTime() {
       }
     } else for (const c in set) writeChannel(owner, c, evaluate(set[c], time.t));
   }
+  if (riggingModule.activeRig) {
+    riggingModule.evaluateRigAnimation(riggingModule.activeRig.id, time.t * time.fps);
+    if (!gizmo.dragging) rigViewport.sync();
+  }
   followActiveCamera();
   updateMotionPath();
   for (const o of objects) {
@@ -983,6 +987,8 @@ async function syncFilamentScene() {
   if (!window.AndroidFilament) throw new Error('Native Filament is available only in the Android app.');
   // Apply current Anora light controls before snapshotting the scene for Filament.
   applySettings();
+  const rigOverlayVisible = state.tab === 'Rigging';
+  rigViewport?.setVisible(false);
   const roots = [ground, ...objects.filter(o => o.kind !== 'camera' && o.root && o.root.visible).map(o => o.root)];
   // GLTFExporter accepts a Scene/Object3D, not an array. Clone into an isolated
   // snapshot so exporting never reparents or temporarily removes live editor objects.
@@ -1003,6 +1009,7 @@ async function syncFilamentScene() {
     snapshot.add(copy);
   }
   for (const o of objects) delete o.root.userData.__liveRoot;
+  rigViewport?.setVisible(rigOverlayVisible);
   const glb = await new GLTFExporter().parseAsync(snapshot, {
     binary: true, animations: objects.flatMap(o => o.clips || [])
   });
@@ -1417,7 +1424,14 @@ async function exportGLB() {
   if (!list.length) return say('Nothing to export');
   editor.exit();
   clearPreview();
-  const data = await new GLTFExporter().parseAsync(list.map(o => o.root), { binary: true, animations: list.flatMap(o => o.clips) });
+  const overlayVisible = state.tab === 'Rigging';
+  rigViewport?.setVisible(false);
+  let data;
+  try {
+    data = await new GLTFExporter().parseAsync(list.map(o => o.root), { binary: true, animations: list.flatMap(o => o.clips) });
+  } finally {
+    rigViewport?.setVisible(overlayVisible);
+  }
   ui();
   await saveBlob(new Blob([data], { type: 'model/gltf-binary' }), 'scene.glb');
 }
@@ -1731,6 +1745,20 @@ const pages = {
       objects,
       selected: state.selected,
       selectedBone: rigViewport.getSelectedBone(),
+      selectedController: rigViewport.getSelectedController(),
+      selectController: id => rigViewport.selectController(id),
+      generateBasicRig: () => {
+        if (!state.selected) return say('Select a character mesh first');
+        rigViewport.setOwner(state.selected);
+        const box = new THREE.Box3().setFromObject(state.selected.root);
+        const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+        state.selected.root.worldToLocal(center);
+        if (!riggingModule.activeRig) riggingModule.createRig(state.selected.name + ' Rig', 'character');
+        try {
+          riggingModule.generateBasicCharacterRig(riggingModule.activeRig.id, {height:size.y,width:size.x,depth:size.z,center:[center.x,center.y,center.z],objectName:state.selected.name});
+          say('Basic skeleton and control widgets generated. Mesh binding is the next step.');
+        } catch (error) { say(error.message); }
+      },
       bindToSelectedObject: () => { if (!state.selected) return say('Select a character or mesh first'); rigViewport.setOwner(state.selected); say('Armature attached to ' + state.selected.name); },
       frame: Math.round(time.t * time.fps),
       onChange: () => ui(),
@@ -1842,6 +1870,7 @@ $('time').addEventListener('pointercancel',stopTimelineDrag);
 setTimelineExpanded(false);
 function ui() {
   const scroll = panel.scrollTop;
+  rigViewport?.setVisible(state.tab === 'Rigging');
   if (editor.o && (state.tab !== 'Edit / Modelling' || editor.o !== state.selected)) {
     editor.exit();
     if (state.selected) gizmo.attach(state.selected.root);

@@ -1,6 +1,6 @@
 # Anora Rigging Module
 
-Status: first workspace UI integration connected to the existing Rigging mode. Core data and panels are available; live scene/animation binding is still pending.
+Status: first functional viewport rigging increment is connected to the existing Rigging mode. Solid octahedral bone overlays, separate selectable control widgets, a basic humanoid rig generator and controller TRS keyframes are implemented. Live weighted mesh deformation and project restoration remain pending.
 
 ## Purpose
 Provide a separately maintained Rigging workspace for character, mechanical and hybrid rigs. Core logic stays under `modules/rigging/`; `app.js` contains only the import and Rigging page registration. The module does not modify the renderer, existing animation data or project serialization.
@@ -15,7 +15,7 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 - `ui/workspace.js`: Rigging main-tab identity and subtab navigation model.
 - `ui/panel.js`: first live panel set for Overview, Armature, Controllers, Constraints, Drivers, Skinning and Mechanical.
 - `CHECKLIST.md`: ordered implementation and acceptance gates.
-- Still to build: viewport controller drawing/picking, live pose-matrix application, live mesh deformation, interactive weight-paint picking, path constraints, mechanical joint solvers and live scene/animation adapters. The module now includes a tested two-bone IK position solver and automatic/manual normalized mesh-weight data operations; these are not yet applied to live Three.js meshes.
+- Still to build: weighted live mesh deformation, imported armature binding, IK-to-pose application, interactive weight-paint picking, path constraints, mechanical joint solvers, undo/history and project persistence. Controller overlays are now drawn and pickable, and controller location/rotation/scale keys evaluate on the existing playback/scrub clock; they remain viewport-only.
 
 ## Rig modes
 1. Character: deform bones, control bones, helper bones, skinning, IK/FK and pose controls.
@@ -30,7 +30,7 @@ Provide a separately maintained Rigging workspace for character, mechanical and 
 - Animation integration through the existing independent location/rotation/scale channels; do not replace or rewrite the current timeline.
 
 ## Current implementation snapshot
-The first evaluator layer currently implements Copy Location, Copy Rotation, Copy Scale, Copy Transforms, Limit Location, Limit Rotation, Limit Scale, Limit Distance and a fixed transform-copy operation. Axis toggles, influence blending, scene-object/bone/controller owners, and constraint stack edits/reordering are supported. Euler rotation blending uses the shortest angular difference. Unsupported catalogue entries are reported as unsupported instead of silently pretending to work.
+The viewport now displays actual solid octahedral bone geometry rather than cylinder-and-sphere placeholders. Controller widgets are separate line overlays with their own selection and TRS pivot. A basic humanoid template generates a connected skeleton and one controller per bone. Controller location, rotation and widget-scale channels can be keyed and evaluated deterministically during playback and scrubbing. The first evaluator layer currently implements Copy Location, Copy Rotation, Copy Scale, Copy Transforms, Limit Location, Limit Rotation, Limit Scale, Limit Distance and a fixed transform-copy operation. Axis toggles, influence blending, scene-object/bone/controller owners, and constraint stack edits/reordering are supported. Euler rotation blending uses the shortest angular difference. Unsupported catalogue entries are reported as unsupported instead of silently pretending to work.
 
 The driver parser currently supports arithmetic, parentheses, unary signs, exponentiation and an allow-list of math functions. The dependency graph performs topological evaluation, caches clean results, propagates dirty state and reports cycles. The Rigging workspace model defines Constraints as a dedicated subtab. The main Anora Rigging mode now imports this module and renders its subtabs and first authoring panels. Bone/controller/constraint/driver data can be created and edited in the module state.
 

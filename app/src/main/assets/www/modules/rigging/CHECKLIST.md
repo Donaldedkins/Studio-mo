@@ -27,9 +27,9 @@ Use this as the ordered implementation and release gate. A checked item means it
 - [x] Built-in cube, circle/ring, sphere, square, diamond, arrow and cross geometry.
 - [ ] Custom curve controller creation, editing, save/reuse and assignment.
 - [ ] Independent shape size, offset, rotation, color and visibility.
-- [ ] Click/pick controller selects its associated rig control.
+- [x] Click/pick controller selects its associated rig control.
 - [ ] Left/right/centre color conventions and selected-state styling.
-- [ ] Controllers remain viewport-only and are excluded from still, sequence, MP4 and Filament exports.
+- [x] Controller overlays are hidden for still/sequence/MP4 rendering, GLB export and Filament scene snapshots.
 
 ## 4. Skinning and deformation
 - [ ] Bind mesh to armature.
@@ -76,7 +76,7 @@ Use this as the ordered implementation and release gate. A checked item means it
 - [ ] Robot arm IK respects joint limits and target/pole controls.
 
 ## 8. Animation integration
-- [ ] Rig controls can key independent location, rotation and scale channels.
+- [x] Controller widgets can key independent location, rotation and scale channels and evaluate on timeline playback/scrubbing.
 - [ ] Existing timeline and graph editor remain unchanged.
 - [ ] Pose save/restore and reset.
 - [ ] Motion paths and scrubbing evaluate drivers and constraints deterministically.
@@ -87,14 +87,15 @@ Use this as the ordered implementation and release gate. A checked item means it
 - [ ] Context-sensitive left tool pad and right properties panel.
 - [x] Initial Constraint stack and Drivers panels; live evaluation binding remains open.
 - [ ] Controller shape editor and reusable presets.
-- [ ] Clear distinction between deform bones, control bones and helper bones.
+- [x] Basic humanoid rig generator creates a skeleton and separate controller widget for each generated bone.
+- [x] Clear distinction between deform bones, controller widgets and helper data in the viewport.
 - [ ] Viewport overlays never enter final renders.
 
 ## 10. Verification and release
 - [x] Unit tests for hierarchy, constraints, drivers and dependency cycles.
 - [ ] Regression tests for existing editing, animation, render and project save/load.
 - [ ] Test low-memory scenes and large rigs on target Android hardware.
-- [ ] Verify no controller overlays in every render engine and export format.
+- [ ] Verify no controller overlays in every render engine and export format (hidden in the current still/sequence/MP4, GLB and Filament paths; regression verification remains open).
 - [ ] Build debug APK and install/test on device.
 - [ ] Record known limitations; do not mark unsupported constraint types as complete.
 - [ ] Obtain approval before merging this package into `anora-trunk` and publishing a release.

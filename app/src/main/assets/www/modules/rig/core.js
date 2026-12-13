@@ -180,20 +180,28 @@ export function tipOf(rig, id, matrices) {
   return new THREE.Vector3(0, boneLength(boneById(rig, id)), 0).applyMatrix4(matrices.get(id));
 }
 
-// Map a widget drag to an extendable bone: axial travel changes length,
-// while lateral travel swings the bone on the forward hemisphere at that length.
-export function constrainWidgetBoneMotion(startPosition, candidate, head, axis, startLength) {
+// Map a facing-widget drag around the bone's root/head pivot.
+// Sideways travel changes direction on an arc while preserving both widget radius
+// and bone length. Travel along the bone axis changes widget radius and bone length.
+// The widget's authored offset is preserved; it is not forced onto the bone tip.
+export function constrainWidgetBoneMotion(startPosition, candidate, head, axis, startRadius, startBoneLength = startRadius) {
   const origin = V(head), forward = V(axis).normalize();
-  const delta = V(candidate).sub(V(startPosition));
+  const start = V(startPosition), delta = V(candidate).sub(start);
   const axial = delta.dot(forward);
-  const length = Math.max(0.02, startLength + axial);
+  const radius = Math.max(0.02, startRadius + axial);
+  const length = Math.max(0.02, startBoneLength + axial);
   const lateral = delta.addScaledVector(forward, -axial);
-  const maxSide = Math.sqrt(Math.max(0, length * length - 1e-8));
-  if (lateral.length() > maxSide) lateral.setLength(maxSide);
-  const forwardPart = Math.sqrt(Math.max(1e-8, length * length - lateral.lengthSq()));
-  const offset = forward.multiplyScalar(forwardPart).add(lateral);
-  const direction = offset.clone().normalize();
-  return { position: origin.add(offset).toArray(), direction: direction.toArray(), length };
+  let direction = start.sub(origin).add(lateral);
+  const forwardPart = direction.dot(forward);
+  if (forwardPart < 1e-5) direction.addScaledVector(forward, 1e-5 - forwardPart);
+  if (direction.lengthSq() < 1e-8) direction.copy(forward);
+  direction.normalize();
+  return {
+    position: origin.clone().addScaledVector(direction, radius).toArray(),
+    direction: direction.toArray(),
+    radius,
+    length,
+  };
 }
 
 // FABRIK on the joint positions, then the bones are swung onto the solved joints.

@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-13): pose widget TRS modes
+Requested by the owner on 2026-12-13. Isolated edit to the existing live Rigging module: `modules/rig/core.js` and `modules/rig/mode.js`, plus `tests/rig.test.mjs` and this task's progress/scope notes. Add persistent TRS1/TRS2 widget pose modes and preserve pose target selection across sub-tabs. No other app modules, APKs, branches or releases are in scope. Branch builds and tests only; do not merge to `anora-trunk` without explicit approval.
+
 ## Current task (2026-12-13): rig fixes and car driver
 Requested by the owner on 2026-12-13. New modules `modules/drive/`, `modules/filament-preview.js` with tests; fixes in `modules/rig/` and `modules/filament-link.js`; `app.js` hooks and tap-position fix; workflow runs the new tests. No new allowlist paths.
 

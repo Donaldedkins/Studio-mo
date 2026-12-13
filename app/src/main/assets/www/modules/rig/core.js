@@ -65,7 +65,7 @@ export function mirrorBone(rig, id) {
   return made;
 }
 
-export function poseOf(rig, id) { return rig.pose[id] || (rig.pose[id] = { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] }); }
+export function poseOf(rig, id) { return rig.pose[id] || (rig.pose[id] = { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1], stretch: 1 }); }
 
 export function restMatrix(bone) {
   const head = V(bone.head), dir = V(bone.tail).sub(head).normalize();
@@ -109,7 +109,7 @@ export function solveRig(rig, resolveObject = () => null) {
     const base = parent
       ? parent.clone().multiply(rest.get(bone.parent).clone().invert()).multiply(rest.get(id))
       : rest.get(id).clone();
-    const p = rig.pose[id] || { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] };
+    const p = rig.pose[id] || { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1], stretch: 1 };
     let local = { location: [...p.t], rotation: [...p.r], scale: [...p.s] };
     const aims = [];
     for (const c of constraintsFor(id)) {
@@ -127,6 +127,9 @@ export function solveRig(rig, resolveObject = () => null) {
       local = applyConstraintStack(local, [{ ...c, targetId: needsTarget ? c.target : null, order: 0 }], () => source);
     }
     local.scale = uniform(local.scale[0] === local.scale[1] ? local.scale[0] : Math.cbrt(Math.abs(local.scale[0] * local.scale[1] * local.scale[2])));
+    // Widget Limited Motion uses this dedicated axial channel to stretch the bone
+    // along its own length without widening or thickening the skinned object.
+    local.scale[1] *= Math.max(0.02, Number.isFinite(p.stretch) ? p.stretch : 1);
     channels.set(id, local);
     const matrix = base.multiply(new THREE.Matrix4().compose(
       V(local.location), new THREE.Quaternion().setFromEuler(new THREE.Euler().fromArray(local.rotation)), V(local.scale)));

@@ -131,10 +131,34 @@ export function placeWidget(widget, rigSpace, matrices) {
   widget.rot = new THREE.Euler().setFromQuaternion(q).toArray().slice(0, 3);
   widget.scale = s.toArray().map(v => Math.max(0.01, Math.abs(v)));
 }
+// Classify a controller by its authored placement at assignment time.
+// A controller centred around the middle of the bone is an enclosing/object-style control;
+// a controller offset from the bone is a facing/endpoint-style control.
+export function classifyWidgetControlMode(position, head, tail) {
+  const p = new THREE.Vector3(...position), a = new THREE.Vector3(...head), b = new THREE.Vector3(...tail);
+  const axis = b.clone().sub(a), length = axis.length();
+  if (length < 1e-8) return 'facing';
+  const t = p.clone().sub(a).dot(axis) / (length * length);
+  const closest = a.addScaledVector(axis, Math.max(0, Math.min(1, t)));
+  const nearAxis = p.distanceTo(closest) <= length * 0.12;
+  return t >= 0.2 && t <= 0.8 && nearAxis ? 'surround' : 'facing';
+}
+
 // Attach (boneId) or free (null) without the widget jumping on screen. One widget per bone.
 export function assignWidget(rig, widget, boneId, matrices) {
   if (boneId) for (const other of rig.widgets) if (other !== widget && other.bone === boneId) assignWidget(rig, other, null, matrices);
   const where = widgetMatrix(widget, matrices);
+  if (boneId) {
+    const bone = rig.bones.find(b => b.id === boneId);
+    const matrix = matrices.get(boneId);
+    if (bone && matrix) {
+      const head = new THREE.Vector3().setFromMatrixPosition(matrix);
+      const boneLength = Math.hypot(...bone.tail.map((v, i) => v - bone.head[i]));
+      const tail = new THREE.Vector3(0, boneLength, 0).applyMatrix4(matrix);
+      const position = new THREE.Vector3().setFromMatrixPosition(where);
+      widget.controlMode = classifyWidgetControlMode(position.toArray(), head.toArray(), tail.toArray());
+    } else widget.controlMode = 'facing';
+  } else widget.controlMode = null;
   widget.bone = boneId;
   placeWidget(widget, where, matrices);
 }

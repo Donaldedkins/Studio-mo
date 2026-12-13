@@ -265,5 +265,8 @@ export function createFilamentLink(deps) {
     return { loaded: shown.size, waiting: changing.size, failed: failures.size, uploading: !!inFlight };
   }
 
-  return { start, tick, syncAll, stats };
+  /** True once Filament holds the latest version of this object and is showing it. */
+  const isCurrent = entry => shown.get(String(entry.id)) === signatureOf(entry) && sentVisible.get(String(entry.id)) === true;
+
+  return { start, tick, syncAll, stats, isCurrent };
 }

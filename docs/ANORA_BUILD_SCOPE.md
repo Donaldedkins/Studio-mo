@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-13): rig fixes and car driver
+Requested by the owner on 2026-12-13. New modules `modules/drive/`, `modules/filament-preview.js` with tests; fixes in `modules/rig/` and `modules/filament-link.js`; `app.js` hooks and tap-position fix; workflow runs the new tests. No new allowlist paths.
+
 ## Current task (2026-12-13): health overlay and render frame range
 Requested by the owner on 2026-12-13. New modules `modules/monitor.js`, `monitor-ui.js`, `render-range.js` with tests; `app.js` wiring; a read-only `AndroidDevice` bridge in `MainActivity.java`; `index.html` keypad position; workflow runs the new tests. No new allowlist paths.
 

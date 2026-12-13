@@ -25,6 +25,8 @@ import { liveName, objectSignature } from './modules/filament-live.js';
 import { createFilamentLink, textureCapFor } from './modules/filament-link.js';
 import './modules/ui-theme.js';
 import { createRigMode } from './modules/rig/mode.js';
+import { createDriveMode } from './modules/drive/mode.js';
+import { createFilamentPreview, drawOverFilament } from './modules/filament-preview.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
 const $ = id => document.getElementById(id);
@@ -452,7 +454,8 @@ function booleanWith(otherId, op) {
   ui();
 }
 
-const rigMode = createRigMode({ camera, canvas: renderer.domElement, orbit, objects, state, history, say, ui: () => ui(), keysChanged: () => drawTimeline() });
+const driveMode = createDriveMode({ camera, canvas: renderer.domElement, objects, state, time, ground, history, say, ui: () => ui() });
+const rigMode = createRigMode({ drive: driveMode, camera, canvas: renderer.domElement, orbit, objects, state, history, say, ui: () => ui(), keysChanged: () => drawTimeline() });
 rigMode.setDetailHook(o => {
   const before = M.clone(o.mesh), after = M.clone(o.mesh);
   M.subdivide(after, new Set(after.f.map((_, i) => i)));
@@ -480,9 +483,10 @@ let down = null, emptyTap = 0;
 renderer.domElement.addEventListener('pointerdown', e => down = e.isPrimary ? [e.clientX, e.clientY, gizmo.axis] : null);
 renderer.domElement.addEventListener('pointerup', e => {
   if (!down || down[2] || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
-  if (rigMode.tap(e)) return;
+  if (driveMode.tap(e) || rigMode.tap(e)) return;
   const ray = new THREE.Raycaster();
-  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+  const view = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - view.left) / view.width * 2 - 1, 1 - (e.clientY - view.top) / view.height * 2), camera);
   const hit = ray.intersectObjects(objects.filter(o => o.root.visible).map(o => o.root), true)[0];
   if (!hit) {
     if (e.timeStamp - emptyTap < 350) { document.body.classList.toggle('clean'); emptyTap = 0; }
@@ -707,6 +711,7 @@ function applyTime() {
     } else for (const c in set) writeChannel(owner, c, evaluate(set[c], time.t));
   }
   rigMode.applyTime(time.t);
+  driveMode.apply();
   followActiveCamera();
   updateMotionPath();
   for (const o of objects) {
@@ -971,11 +976,21 @@ function applySettings() {
   sun.shadow.radius = light.soft;
 }
 function renderFrame() {
-  if (renderEngineState.selected === 'filament') { syncCameraObject(); syncFilamentCamera(); filamentLiveTick(performance.now()); return; }
+  if (renderEngineState.selected === 'filament') {
+    syncCameraObject(); syncFilamentCamera(); filamentLiveTick(performance.now());
+    if (!busy) {
+      // Filament draws the scene underneath; bones, widgets, handles and the mesh being posed go on top.
+      const helpers = [gizmoHelper, motionPath.line, motionPath.points, ...cameraObjects().map(o => o.root)];
+      drawOverFilament({ renderer, scene, camera, objects, helpers, preview: preview.objects() });
+      rigMode.draw(renderer);
+      driveMode.draw(renderer);
+    }
+    return;
+  }
   syncCameraObject();
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
-  if (!busy) rigMode.draw(renderer);
+  if (!busy) { rigMode.draw(renderer); driveMode.draw(renderer); }
 }
 function filamentViewportBounds() {
   if (!window.AndroidFilament) return;
@@ -1000,10 +1015,14 @@ function loadAoOptions() {
   try { return { ...base, ...JSON.parse(localStorage.getItem('anora.filamentAo') || '{}') }; } catch { return base; }
 }
 const live = { link: null, qualityKey: "", envKey: '', lightKey: '', aoKey: '', nextCheck: 0, opts: loadAoOptions() };
+const preview = createFilamentPreview({
+  posing: o => rigMode.posing(o, time.playing),
+  current: o => filamentLink().isCurrent({ id: String(o.id), name: o.name, root: o.root, visible: true, obj: o }),
+});
 let liveRootSet = new Set();   // every object root, refreshed by liveEntries(), so signatures skip child assets cheaply
 const liveEntries = () => {
   const list = [{ id: 'ground', name: 'Ground', root: ground, visible: ground.visible !== false, obj: null }];
-  for (const o of objects) if (o.kind !== 'camera' && o.root) list.push({ id: String(o.id), name: o.name, root: o.root, visible: o.root.visible !== false, obj: o });
+  for (const o of objects) if (o.kind !== 'camera' && o.root) list.push({ id: String(o.id), name: o.name, root: o.root, visible: o.root.visible !== false && (busy || !preview.hides(o)), obj: o });
   liveRootSet = new Set(list.map(e => e.root));
   return list;
 };
@@ -1089,6 +1108,7 @@ function pushFilamentEnvironment(force) {
 function filamentLiveTick(now) {
   if (!window.AndroidFilament) return;
   scene.updateMatrixWorld(true);
+  preview.update(objects);
   filamentLink().tick(now);
   if (now < live.nextCheck) return;
   live.nextCheck = now + 120;
@@ -1120,7 +1140,7 @@ async function setRenderEngine(engine) {
       syncFilamentLight();
       AndroidFilament.setVisible(true);
       pushFilamentEnvironment(true);
-      renderer.domElement.style.opacity = '0';
+      renderer.domElement.style.opacity = '1';
       document.documentElement.classList.add('filament-active');
       document.body.classList.add('filament-active');
       syncFilamentCamera();
@@ -1163,7 +1183,7 @@ function installRenderEngineGesture() {
     point.set(((e.clientX-rect.left)/rect.width)*2-1, -((e.clientY-rect.top)/rect.height)*2+1);
     raycaster.setFromCamera(point,camera);
     const occupied = objects.some(o => o.root.visible && raycaster.intersectObject(o.root,true).length);
-    if (occupied || gizmo.dragging) return;
+    if (occupied || gizmo.dragging || rigMode.dragging()) return;
     timer = setTimeout(() => { triggered = true; orbit.enabled = false; showRenderEnginePad(); }, 620);
   });
   $('view').addEventListener('pointermove', e => {
@@ -1945,7 +1965,7 @@ function projectSnapshot() {
     objects:objects.filter(o=>(o.kind==='prim'&&o.mesh)||o.kind==='camera').map(o=>o.kind==='camera'?({
       kind:'camera',id:o.id,name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
     }):({
-      kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),
+      kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),drive:driveMode.save(o),
       position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
       material: {color:o.root.material.color?.getHex?.() ?? 0xc8c8c8,roughness:o.root.material.roughness ?? .4,metalness:o.root.material.metalness ?? 0}
     }))
@@ -1986,6 +2006,8 @@ function restoreProject(data) {
     rigMode.load(o,item.rig);
     restored.push(o);
   }
+  // Car drivers name other objects, so they are linked once everything exists again.
+  for (const item of data.objects) if (item.drive) driveMode.load(objects.find(o => o.id === idMap.get(String(item.id))), item.drive, idMap);
   if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});}
   renderCameraId=restoredRenderCameraId??cameraObjects()[0]?.id??null;
   renderConfig.range={from:null,to:null};
@@ -2069,7 +2091,7 @@ $('saveproject').onclick = () => saveAnoraProject(true);
 $('addquick').onclick = () => primitive('Cube');
 $('paneltoggle').onclick = () => { panel.hidden = !panel.hidden; screenSize(); };
 const left = [...document.querySelectorAll('#lefttools button[data-mode]')];
-for (const b of left) b.onclick = () => { setTransformMode(b.dataset.mode); ui(); };
+for (const b of left) b.onclick = () => { setTransformMode(b.dataset.mode); rigMode.setGizmoMode(b.dataset.mode); ui(); };
 document.querySelector('#lefttools button:first-child').onclick = () => {
   if (state.selected) gizmo.attach(state.selected.root);
   say('Object selection active');

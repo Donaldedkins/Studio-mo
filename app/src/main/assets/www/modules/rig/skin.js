@@ -40,13 +40,20 @@ export function fillWeights(rig, weights, meshes) {
 
 export function deform(rig, meshes, matrices, weights) {
   const delta = new Map(rig.bones.map(b => [b.id, matrices.get(b.id).clone().multiply(restMatrix(b).invert()).elements]));
-  const m = new Float64Array(16);
+  const m = new Float64Array(16), full = new THREE.Matrix4(), local = new THREE.Matrix4();
   for (const mesh of meshes) {
     const position = mesh.node.geometry.attributes.position, normal = mesh.node.geometry.attributes.normal;
-    const full = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), cache = new Map();
+    // One matrix per unique point, kept in a flat buffer that is reused on every drag step.
+    if (!mesh.slots) {
+      const index = new Map();
+      mesh.slots = Uint32Array.from(mesh.keys, k => (index.has(k) ? index.get(k) : (index.set(k, index.size), index.size - 1)));
+      mesh.cache = new Float64Array(index.size * 16);
+      mesh.done = new Uint8Array(index.size);
+    }
+    mesh.done.fill(0);
     for (let i = 0; i < mesh.keys.length; i++) {
-      let local = cache.get(mesh.keys[i]);
-      if (!local) {
+      const slot = mesh.slots[i];
+      if (!mesh.done[slot]) {
         m.fill(0);
         let total = 0;
         const w = weights?.[mesh.keys[i]];
@@ -57,14 +64,16 @@ export function deform(rig, meshes, matrices, weights) {
           for (let e = 0; e < 16; e++) m[e] += d[e] * w[id];
         }
         if (total > 0) { for (let e = 0; e < 16; e++) m[e] /= total; full.fromArray(m); } else full.identity();
-        local = mesh.fromRoot.clone().multiply(full).multiply(mesh.toRoot);
-        cache.set(mesh.keys[i], local);
+        local.multiplyMatrices(mesh.fromRoot, full).multiply(mesh.toRoot).toArray(mesh.cache, slot * 16);
+        mesh.done[slot] = 1;
       }
-      v.fromArray(mesh.rest, i * 3).applyMatrix4(local);
-      position.setXYZ(i, v.x, v.y, v.z);
+      const c = mesh.cache, o = slot * 16, x = mesh.rest[i * 3], y = mesh.rest[i * 3 + 1], z = mesh.rest[i * 3 + 2];
+      position.setXYZ(i, c[o] * x + c[o + 4] * y + c[o + 8] * z + c[o + 12], c[o + 1] * x + c[o + 5] * y + c[o + 9] * z + c[o + 13], c[o + 2] * x + c[o + 6] * y + c[o + 10] * z + c[o + 14]);
       if (normal && mesh.restNormal) {
-        n.fromArray(mesh.restNormal, i * 3).transformDirection(local);
-        normal.setXYZ(i, n.x, n.y, n.z);
+        const nx = mesh.restNormal[i * 3], ny = mesh.restNormal[i * 3 + 1], nz = mesh.restNormal[i * 3 + 2];
+        const a = c[o] * nx + c[o + 4] * ny + c[o + 8] * nz, b = c[o + 1] * nx + c[o + 5] * ny + c[o + 9] * nz, d = c[o + 2] * nx + c[o + 6] * ny + c[o + 10] * nz;
+        const len = Math.hypot(a, b, d) || 1;
+        normal.setXYZ(i, a / len, b / len, d / len);
       }
     }
     finish(mesh.node.geometry);

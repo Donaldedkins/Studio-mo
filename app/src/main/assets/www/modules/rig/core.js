@@ -345,6 +345,15 @@ export function autoWeights(rig, points) {
   return out;
 }
 
+/** A brush smaller than the triangle under it would touch no vertex at all (low-poly meshes), so it grows to reach its corners. */
+export function reachingRadius(radius, center, corners) {
+  const c = V(center), far = corners.map(p => V(p).distanceTo(c));
+  return Math.min(...far) <= radius ? radius : Math.max(...far) * 1.15;
+}
+
+/** Changes whenever bones are added, removed or refitted, so automatic weights know to rebuild. */
+export const boneSignature = rig => JSON.stringify(rig.bones.map(b => [b.id, b.head, b.tail]));
+
 /** One brush dab. mode: add | subtract | smooth. Returns how many points changed. */
 export function paintWeights(weights, points, { bone, center, radius, strength, mode }) {
   const c = center.isVector3 ? center : V(center);

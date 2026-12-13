@@ -23,6 +23,14 @@ The living record of how far the project is. Read it when you arrive; add an ent
 - Tested: unit tests; headless Chromium with touch at phone size. No Android device test.
 - Not done: Android colour dialog is not used (12 fixed swatches); widget offsets are not keyframed; at 412 CSS px width the top-bar Save button is off screen (header not changed here).
 
+## 2026-12-13 - rig posing fixes, rig in Filament, car driver (who: Claude)
+- Branch: `anora-rig-fixes-car` (from `anora-monitor-overlay-frame-range`). Not merged.
+- Changed: posing binds the mesh by itself (painted weights are kept); a new skeleton opens on Pose; a selected bone always has Move/Rotate/Scale; deformation runs once per drawn frame without allocations; the weight brush reaches the triangle under the finger; in Filament mode the three.js canvas now draws bones, widgets, gizmos and camera guides on top, and a mesh being posed is drawn there until Filament has its final shape (`modules/filament-preview.js`); tap picking uses the 3D view's rectangle; new Car driver (`modules/drive/`) on Rigging > Constraints.
+- Why: owner reported that posing left the mesh unchanged, rig motion was choppy, bones were invisible in Filament, weight mapping did nothing and handles needed more than selecting; asked for a car driver.
+- Tested: unit tests (drive, filament preview, brush); headless Chromium drive of the real page with a stand-in Filament bridge. No Android device test.
+- Not done / known issues: a mesh being posed in Filament mode is shaded by three.js until released; car parts must be separate scene objects (an imported model with wheels inside one object cannot be split); imported objects, and so their car setups, are not saved in projects; surfaces steeper than about 53 degrees count as walls; the car stops at a wall rather than steering round it.
+- Next: phone test, then merge to `anora-trunk` on the owner's approval.
+
 ## 2026-12-13 - health overlay rebuilt, render frame range (who: Claude)
 - Branch: `anora-monitor-overlay-frame-range` (from `anora-rigging-live` 5c0e42d). Not merged.
 - Changed: the old one-line stats text is now `modules/monitor.js` + `monitor-ui.js` (pill, hints, tap-for-details card, render progress and time left); `AndroidDevice.read()` in `MainActivity` supplies memory, temperature, battery, CPU and storage; Render tab has From frame / To frame (`modules/render-range.js`) for MP4 and PNG sequence; number keypad no longer opens off screen.
@@ -31,7 +39,8 @@ The living record of how far the project is. Read it when you arrive; add an ent
 - Not done / known issues: Android gives apps no GPU load reading, so none is shown; warning thresholds are estimates for an S8+ and need tuning on the phone; PNG sequence still limited to 240 frames; the range is not saved in the project.
 - Next: phone test, then merge to `anora-trunk` on the owner's approval (this includes the rigging work).
 
-## Current state (updated 2026-12-12)
+## Current state (updated 2026-12-13)
+- Branch `anora-rig-fixes-car`: rigging fixes and car driver (includes the unmerged rigging and overlay work); awaiting a phone test.
 - Branch `anora-filament-live-v2` (from trunk): Filament per-object live sync, smooth shading, rotating HDRI background and live AO; awaiting CI and a phone test. See the 2026-12-12 log entry.
 - Branch `anora-storage-and-modules` (not yet merged, not yet tested on a device): projects now save as files in private app storage instead of WebView `localStorage`; old saved projects migrate automatically on first launch; first two modules (`modules/storage.js`, `modules/frames.js`) split out of `app.js`.
 - Latest tested build: **169** (released 2026-12-09 from `anora-fix-animation-render`): fixes to keyframes, graph editor, render camera, Filament display and MP4 export. Device testing in progress: graph editor (drag a key, undo) and save/reopen keyframes.

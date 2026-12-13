@@ -419,50 +419,48 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     proxy.scale.setScalar(scaleStart * factor);
     return factor;
   }
-  function moveLimitedWidget(o, w, candidate, radius) {
+  function moveLimitedWidget(o, w, candidate, drag) {
     const r = runtime.get(o), bone = R.boneById(o.rig, w.bone);
-    if (!r || !bone) return;
-    let matrices = r.matrices;
-    let desired = new THREE.Vector3(...R.constrainWidgetOrbit(candidate.toArray(), R.tipOf(o.rig, bone.id, matrices).toArray(), radius));
-    // The widget orbits the bone tip while the bone keeps aiming from its head toward it.
-    // Re-solve a few times because turning the bone also moves its tip.
-    for (let i = 0; i < 4; i++) {
-      const matrix = matrices.get(bone.id);
-      if (!matrix) break;
-      const pivot = new THREE.Vector3().setFromMatrixPosition(matrix);
-      const currentQ = new THREE.Quaternion(), scale = new THREE.Vector3();
-      matrix.decompose(new THREE.Vector3(), currentQ, scale);
-      const direction = desired.clone().sub(pivot);
-      const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
-      if (direction.lengthSq() > 1e-8 && direction.dot(facing) >= -1e-5) {
-        const nextQ = new THREE.Quaternion().setFromUnitVectors(facing, direction.normalize()).multiply(currentQ);
-        const desiredBone = new THREE.Matrix4().compose(pivot, nextQ, scale);
-        R.setPoseFromMatrix(o.rig, bone.id, desiredBone, matrices, ['r']);
-        matrices = R.solveRig(o.rig, resolver(o)).matrices;
-      }
-      const tip = R.tipOf(o.rig, bone.id, matrices);
-      desired.set(...R.constrainWidgetOrbit(candidate.toArray(), tip.toArray(), radius));
-    }
+    if (!r || !bone || !drag) return;
+    const constrained = R.constrainWidgetBoneMotion(
+      drag.startPosition.toArray(), candidate.toArray(), drag.head.toArray(), drag.axis.toArray(), drag.length
+    );
+    const matrix = r.matrices.get(bone.id);
+    if (!matrix) return;
+    const pivot = new THREE.Vector3().setFromMatrixPosition(matrix);
+    const currentQ = new THREE.Quaternion(), currentScale = new THREE.Vector3();
+    matrix.decompose(new THREE.Vector3(), currentQ, currentScale);
+    const currentTip = R.tipOf(o.rig, bone.id, r.matrices);
+    const currentLength = Math.max(currentTip.distanceTo(pivot), 1e-5);
+    const desiredDirection = new THREE.Vector3(...constrained.direction);
+    const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
+    const nextQ = new THREE.Quaternion().setFromUnitVectors(facing, desiredDirection).multiply(currentQ);
+    const factor = constrained.length / currentLength;
+    const desiredScale = currentScale.multiplyScalar(factor);
+    const desiredBone = new THREE.Matrix4().compose(pivot, nextQ, desiredScale);
+    R.setPoseFromMatrix(o.rig, bone.id, desiredBone, r.matrices, ['r', 's']);
+    const matrices = R.solveRig(o.rig, resolver(o)).matrices;
     const tip = R.tipOf(o.rig, bone.id, matrices);
-    desired.set(...R.constrainWidgetOrbit(candidate.toArray(), tip.toArray(), radius));
-    const face = tip.sub(desired);
-    if (face.lengthSq() > 1e-10) face.normalize(); else face.set(0, 0, -1);
-    // Widget drawings lie in their local XY plane; keep that face aimed at the bone tip.
+    const face = pivot.sub(tip).normalize();
     const faceQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), face);
-    const target = new THREE.Matrix4().compose(desired, faceQ, proxy.scale);
+    const target = new THREE.Matrix4().compose(tip, faceQ, proxy.scale);
     W.placeWidget(w, target, matrices);
-    proxy.position.copy(desired);
+    proxy.position.copy(tip);
     proxy.quaternion.copy(faceQ);
     proxy.updateMatrix();
     r.matrices = matrices;
     dirty = true;
   }
-  function widgetOrbitRadius(o, w) {
+  function widgetMotionStart(o, w) {
     const matrices = runtime.get(o)?.matrices;
-    if (!matrices || !w?.bone) return 0.001;
-    const center = new THREE.Vector3().setFromMatrixPosition(W.widgetMatrix(w, matrices));
+    if (!matrices || !w?.bone) return null;
+    const matrix = matrices.get(w.bone);
+    if (!matrix) return null;
+    const head = new THREE.Vector3().setFromMatrixPosition(matrix);
+    const axis = new THREE.Vector3(0, 1, 0).transformDirection(matrix).normalize();
     const tip = R.tipOf(o.rig, w.bone, matrices);
-    return Math.max(center.distanceTo(tip), 0.001);
+    const startPosition = new THREE.Vector3().setFromMatrixPosition(W.widgetMatrix(w, matrices));
+    return { id: w.id, head, axis, length: head.distanceTo(tip), startPosition };
   }
 
   gizmo.addEventListener('objectChange', () => {
@@ -475,8 +473,8 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
         const r = runtime.get(o);
         if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && o.rig.widgetLimitedMotion !== false &&
             w.bone && gizmo.mode === 'translate') {
-          const radius = widgetDrag?.id === w.id ? widgetDrag.radius : widgetOrbitRadius(o, w);
-          moveLimitedWidget(o, w, proxy.position.clone(), radius);
+          const drag = widgetDrag?.id === w.id ? widgetDrag : widgetMotionStart(o, w);
+          moveLimitedWidget(o, w, proxy.position.clone(), drag);
         } else {
           W.placeWidget(w, proxy.matrix.clone(), r.matrices);
           if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone && gizmo.mode !== 'scale') {
@@ -541,7 +539,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       dragStart = R.clone(o.rig); scaleStart = proxy.scale.x;
       const w = pick?.type === 'widget' ? widget() : null;
       widgetDrag = w && sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && o.rig.widgetLimitedMotion !== false && gizmo.mode === 'translate'
-        ? { id: w.id, radius: widgetOrbitRadius(o, w) } : null;
+        ? widgetMotionStart(o, w) : null;
     } else if (dragStart) {
       const before = dragStart; dragStart = null; widgetDrag = null; dirty = false; refresh(o); record(o, before); ui();
     }

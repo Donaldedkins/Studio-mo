@@ -366,6 +366,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       const w = o.rig.widgets.find(x => x.id === best.id);
       widgetId = w.id;
       if (w.bone) boneId = w.bone;
+      if (w.bone && sub === 'Widgets') rememberPoseTarget(o, { type: 'widget', id: w.id });
       if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone) rememberPoseTarget(o, { type: 'widget', id: w.id });
       else if (sub !== 'Widgets' && w.bone) {
         const ik = o.rig.linked && o.rig.ik.find(i => i.bone === w.bone && i.influence > 0 && !i.follow);
@@ -438,7 +439,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
               const b = R.boneById(o.rig, w.bone);
               const rest = new THREE.Vector3(...b.tail).sub(new THREE.Vector3(...b.head));
               // Do not let a controller below/behind the pivot flip the bone downward.
-              if (direction.lengthSq() > 1e-8 && direction.dot(rest) > 1e-5) nextQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+              if (direction.lengthSq() > 1e-8 && direction.dot(rest) >= -1e-5) nextQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
             } else if (gizmo.mode === 'rotate') nextQ = proxy.quaternion.clone();
             if (nextQ) {
               const desired = new THREE.Matrix4().compose(pivot, nextQ, scale);
@@ -632,7 +633,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     button('Reset pose', () => commit(r => R.resetPose(r)));
     const mode = rig.widgetPoseMode === 'trs2' ? 'trs2' : 'trs1';
     title('Widget pose mode');
-    button('TRS1 · Widget drives bone', () => commit(r => { r.widgetPoseMode = 'trs1'; restorePoseTarget(o); }), mode === 'trs1');
+    button('TRS1 · Widget drives bone', () => commit(r => { r.widgetPoseMode = 'trs1'; rememberPoseTarget(o, defaultPoseTarget(o, b?.id || boneId)); }), mode === 'trs1');
     button('TRS2 · Existing bone TRS', () => commit(r => { r.widgetPoseMode = 'trs2'; if (r.poseTarget?.type === 'widget') rememberPoseTarget(o, { type: 'bone', id: b?.id || boneId }); }), mode === 'trs2');
     note(mode === 'trs1' ? 'Move the assigned widget to turn its bone around the bone pivot. Rotate turns the bone; Scale changes only the widget. A widget below the pivot will not flip the bone downward.' : 'TRS2 keeps the existing direct bone Move / Rotate / Scale behaviour.');
     if (!b) return;
@@ -744,7 +745,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
         let w = existing && rig.widgets.find(x => x.id === existing.id);
         if (w) Object.assign(w, { shape: 'custom', strokes, color: colour });
         else w = newWidget(object, { shape: 'custom', strokes, color: colour });
-        if (assign && b) W.assignWidget(rig, w, b.id, matricesOf(object));
+        if (assign && b) { W.assignWidget(rig, w, b.id, matricesOf(object)); rememberPoseTarget(object, { type: 'widget', id: w.id }); }
         widgetId = w.id; pick = { type: 'widget', id: w.id };
       }),
     });
@@ -757,11 +758,11 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     if (!rig.widgets.length) return;
     title('Widgets');
     const names = rig.widgets.map(w => [w.id, (w.shape === 'custom' ? 'Custom' : W.WIDGET_SHAPES.find(s => s[0] === w.shape)?.[1]) + ' → ' + (R.boneById(rig, w.bone)?.name || 'not assigned')]);
-    choose([['', 'Choose a widget'], ...names], widget()?.id || '', v => { widgetId = v || null; const w = widget(); if (w?.bone) boneId = w.bone; pick = w ? { type: 'widget', id: w.id } : null; ui(); });
+    choose([['', 'Choose a widget'], ...names], widget()?.id || '', v => { widgetId = v || null; const w = widget(); if (w?.bone) { boneId = w.bone; rememberPoseTarget(o, { type: 'widget', id: w.id }); } else pick = w ? { type: 'widget', id: w.id } : null; ui(); });
     const w = widget();
     if (!w) return note('Tap a widget in the viewport or choose one.');
-    if (b && w.bone !== b.id) button('Assign to ' + b.name, () => editWidget((x, r, object) => W.assignWidget(r, x, b.id, matricesOf(object))), true);
-    if (w.bone) button('Unassign', () => editWidget((x, r, object) => W.assignWidget(r, x, null, matricesOf(object))));
+    if (b && w.bone !== b.id) button('Assign to ' + b.name, () => commit((r, object) => { const x = r.widgets.find(v => v.id === widgetId); W.assignWidget(r, x, b.id, matricesOf(object)); rememberPoseTarget(object, { type: 'widget', id: x.id }); }), true);
+    if (w.bone) button('Unassign', () => commit((r, object) => { const x = r.widgets.find(v => v.id === widgetId); W.assignWidget(r, x, null, matricesOf(object)); if (r.poseTarget?.type === 'widget' && r.poseTarget.id === x.id) rememberPoseTarget(object, { type: 'bone', id: boneId }); }));
     note(w.bone ? 'Assigned to ' + R.boneById(rig, w.bone)?.name + '. Still editable.' : 'Not assigned. Choose a bone above, then Assign.');
     button(placing ? 'Tap the mesh…' : 'Place by tapping mesh', () => { placing = placing ? null : { kind: 'widget' }; ui(); }, !!placing);
     title('Colour');

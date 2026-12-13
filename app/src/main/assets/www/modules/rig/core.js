@@ -177,11 +177,20 @@ export function tipOf(rig, id, matrices) {
   return new THREE.Vector3(0, boneLength(boneById(rig, id)), 0).applyMatrix4(matrices.get(id));
 }
 
-// Project a controller onto a fixed-radius orbit around the bone's facing tip.
-export function constrainWidgetOrbit(position, anchor, radius) {
-  const from = V(position).sub(V(anchor));
-  if (from.lengthSq() < 1e-12) from.set(1, 0, 0);
-  return V(anchor).addScaledVector(from.normalize(), Math.max(0, radius)).toArray();
+// Map a widget drag to an extendable bone: axial travel changes length,
+// while lateral travel swings the bone on the forward hemisphere at that length.
+export function constrainWidgetBoneMotion(startPosition, candidate, head, axis, startLength) {
+  const origin = V(head), forward = V(axis).normalize();
+  const delta = V(candidate).sub(V(startPosition));
+  const axial = delta.dot(forward);
+  const length = Math.max(0.02, startLength + axial);
+  const lateral = delta.addScaledVector(forward, -axial);
+  const maxSide = Math.sqrt(Math.max(0, length * length - 1e-8));
+  if (lateral.length() > maxSide) lateral.setLength(maxSide);
+  const forwardPart = Math.sqrt(Math.max(1e-8, length * length - lateral.lengthSq()));
+  const offset = forward.multiplyScalar(forwardPart).add(lateral);
+  const direction = offset.clone().normalize();
+  return { position: origin.add(offset).toArray(), direction: direction.toArray(), length };
 }
 
 // FABRIK on the joint positions, then the bones are swung onto the solved joints.

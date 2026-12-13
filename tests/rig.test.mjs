@@ -40,25 +40,28 @@ test('limited widget motion defaults on and its ON/OFF state is keyframed', () =
   assert.equal(cloned.widgetLimitedMotion, true);
 });
 
-test('limited widget motion stretches axially and swings sideways on a forward semi-sphere', () => {
-  const start = [0, 1, 0], head = [0, 0, 0], axis = [0, 1, 0];
-  const side = R.constrainWidgetBoneMotion(start, [0.6, 1, 0], head, axis, 1);
-  assert.ok(Math.abs(side.length - 1) < 1e-10);
+test('facing widget preserves its authored offset and swings around the bone root', () => {
+  const start = [0.6, 0.8, 0], head = [0, 0, 0], axis = [0, 1, 0];
+  const side = R.constrainWidgetBoneMotion(start, [0.8, 0.8, 0], head, axis, 1, 1);
+  assert.ok(Math.abs(side.radius - 1) < 1e-10);
   assert.ok(Math.abs(Math.hypot(...side.position) - 1) < 1e-10);
-  assert.ok(side.position[0] > 0);
-  assert.ok(side.position[1] > 0); // remains on the forward hemisphere
+  assert.ok(side.position[0] > start[0]);
+  assert.ok(side.position[1] > 0);
+  assert.ok(Math.abs(side.length - 1) < 1e-10);
 
-  const reverseSide = R.constrainWidgetBoneMotion(start, [-0.6, 1, 0], head, axis, 1);
-  assert.ok(reverseSide.position[0] < 0);
-  assert.ok(Math.abs(reverseSide.length - 1) < 1e-10);
+  const axial = R.constrainWidgetBoneMotion(start, [0.6, 1.1, 0], head, axis, 1, 1);
+  assert.ok(Math.abs(axial.radius - 1.3) < 1e-10);
+  assert.ok(Math.abs(axial.length - 1.3) < 1e-10);
+  assert.ok(Math.abs(Math.hypot(...axial.position) - 1.3) < 1e-10);
 
-  const forward = R.constrainWidgetBoneMotion(start, [0, 1.35, 0], head, axis, 1);
-  assert.ok(Math.abs(forward.length - 1.35) < 1e-10);
-  assert.ok(Math.abs(forward.position[1] - 1.35) < 1e-10);
+  const lower = R.constrainWidgetBoneMotion(start, [0.6, -1, 0], head, axis, 1, 1);
+  assert.ok(lower.direction[1] >= 0);
+});
 
-  const backward = R.constrainWidgetBoneMotion(start, [0, 0.7, 0], head, axis, 1);
-  assert.ok(Math.abs(backward.length - 0.7) < 1e-10);
-  assert.ok(Math.abs(backward.position[1] - 0.7) < 1e-10);
+test('widget assignment distinguishes an enclosing controller from an offset facing controller', () => {
+  assert.equal(W.classifyWidgetControlMode([0, 1, 0], [0, 0, 0], [0, 2, 0]), 'surround');
+  assert.equal(W.classifyWidgetControlMode([0.5, 1, 0], [0, 0, 0], [0, 2, 0]), 'facing');
+  assert.equal(W.classifyWidgetControlMode([0, 2.2, 0], [0, 0, 0], [0, 2, 0]), 'facing');
 });
 
 test('limited widget axial stretch deforms only along the bone length axis', () => {

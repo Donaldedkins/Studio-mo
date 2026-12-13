@@ -4,6 +4,7 @@ import { TransformControls } from '../../lib/jsm/controls/TransformControls.js';
 import * as R from './core.js';
 import * as S from './skin.js';
 import * as W from './widgets.js';
+import * as K from './skeleton.js';
 import { openDrawPad } from './draw-modal.js';
 import { createOverlay, BONE_TYPES } from './overlay.js';
 
@@ -51,7 +52,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const stale = !r.meshes || r.meshes.some(m => m.node.geometry !== m.geometry);
     if (stale) {
       if (r.meshes) S.restore(r.meshes);
-      r.meshes = S.bindMeshes(o.root);
+      r.meshes = o.rig.imported ? [] : S.bindMeshes(o.root);
       if (o.rig.weights) S.fillWeights(o.rig, o.rig.weights, r.meshes);
       if (paint.owner === o) S.fillWeights(o.rig, paint.draft, r.meshes);
     }
@@ -61,6 +62,13 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     if (!o.rig) return;
     if (suspended(o)) { const r = runtime.get(o); if (r?.meshes) S.restore(r.meshes); return; }
     const r = meshesOf(o);
+    if (o.rig.imported) {
+      const solved = R.solveRig(o.rig, resolver(o));
+      r.matrices = solved.matrices; r.warnings = solved.warnings;
+      if (!o.links) adopt(o, o.rig.imported === true ? null : o.rig);
+      if (o.links) K.poseSkeleton(o.rig, o.links, o.root, r.matrices);
+      return;
+    }
     const editingRest = o === active() && sub === 'Bones';
     if (editingRest) {
       r.matrices = new Map(o.rig.bones.map(b => [b.id, R.restMatrix(b)]));
@@ -74,7 +82,28 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     if (weights) S.deform(o.rig, r.meshes, r.matrices, weights);
     else S.restore(r.meshes);
   }
-  function release(o) { const r = runtime.get(o); if (r?.meshes) S.restore(r.meshes); runtime.delete(o); }
+  function release(o) {
+    const r = runtime.get(o);
+    if (r?.meshes) S.restore(r.meshes);
+    runtime.delete(o);
+    if (o.links) { K.restoreSkeleton(o.links); delete o.links; o.mixer?.clipAction(o.clips[o.clip]).play(); }
+  }
+  // The imported animation would overwrite the pose every frame, so it rests while the model is rigged.
+  function adopt(o) {
+    o.mixer?.stopAllAction();
+    o.links = K.adoptSkeleton(R.createRig(), o.root);
+  }
+  function useSkeleton(o) {
+    o.mixer?.stopAllAction();
+    const rig = R.createRig();
+    try { o.links = K.adoptSkeleton(rig, o.root); } catch (error) { return say(error.message); }
+    rig.imported = true;
+    o.rig = rig;
+    record(o, null);
+    boneId = rig.bones[0]?.id ?? null;
+    say(rig.bones.length + ' bones taken from the model');
+    setSub('Pose');
+  }
 
   // ---------- editing with undo ----------
   function setRig(o, data) {
@@ -122,7 +151,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   // Painted weights are never replaced; automatic ones are rebuilt after bones are added or refitted.
   function ensureBound(o) {
     const rig = o?.rig;
-    if (!rig?.bones.length || rig.painted) return;
+    if (!rig?.bones.length || rig.painted || rig.imported) return;
     const signature = R.boneSignature(rig);
     if (rig.weights && (!rig.bound || rig.bound === signature)) return;
     const r = meshesOf(o);
@@ -449,6 +478,14 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const carButton = () => { if (drive) button('🚗 Car driver', () => { carPage = true; if (paint.on) setPaint(false); else ui(); }); };
     if (!o) { note('Select a mesh object (a shape or an imported static model) to rig it.'); carButton(); return; }
     const rig = o.rig;
+    if (!rig?.bones.length && K.skeletonBones(o.root).length) {
+      note(o.name + ' comes with its own skeleton (' + K.skeletonBones(o.root).length + ' bones).');
+      button('Use its skeleton', () => useSkeleton(o), true);
+      if (o.clips.length) note('Its imported animation pauses while you pose it. Remove the rig to get it back.');
+      title('Vehicles');
+      carButton();
+      return;
+    }
     if (!rig?.bones.length) {
       note(o.name + ' has no bones yet. Pick a starting skeleton:');
       button('Bone chain (3)', () => preset('chain'));
@@ -460,7 +497,8 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       carButton();
       return;
     }
-    for (const name of SUBMODES) button(name, () => setSub(name), sub === name);
+    if (rig.imported && sub === 'Bones') sub = 'Pose';
+    for (const name of SUBMODES) if (!(rig.imported && name === 'Bones')) button(name, () => setSub(name), sub === name);
     const d = rig.display;
     button(d.draw === 'solid' ? 'View: Solid' : 'View: Wire', () => { d.draw = d.draw === 'solid' ? 'wire' : 'solid'; ui(); });
     toggle('X-ray', d, 'xray');
@@ -541,7 +579,8 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   }
 
   function posePage({ o, rig, b, title, note, button, slider, choose }) {
-    if (!rig.weights) { note('Bind the mesh to make it follow the bones.'); button('Bind mesh (auto weights)', bind, true); }
+    if (rig.imported) button('Remove rig', () => { const before = R.clone(rig); release(o); delete o.rig; record(o, before); boneId = pick = null; ui(); keysChanged(); });
+    else if (!rig.weights) { note('Bind the mesh to make it follow the bones.'); button('Bind mesh (auto weights)', bind, true); }
     if (o.mesh && o.mesh.v.length < 60) { note('This mesh has very few points, so it cannot bend smoothly.'); button('Add mesh detail', () => detail(o)); }
     note('FK: tap a bone and use Rotate / Move. IK: tap the pink target and drag it. ◇+ keys the whole pose.');
     button('Reset pose', () => commit(r => R.resetPose(r)));
@@ -714,7 +753,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   function drawCard() {
     if (!card) return;
     const o = active();
-    card.hidden = !o || !o.rig.bones.length || carPage;
+    card.hidden = !o || !o.rig.bones.length || o.rig.imported || carPage;
     if (card.hidden) return;
     card.replaceChildren();
     const row = () => { const d = document.createElement('div'); d.className = 'row'; card.append(d); return d; };
@@ -779,6 +818,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     },
     /** True while this object's mesh is being posed, so the live viewport should draw it itself. */
     posing: (o, playing) => !!o.rig?.bones.length && ((state.tab === 'Rigging' && o === state.selected) || (playing && o.rig.keys.length > 0)),
+    poseSignature: o => o.rig?.imported ? JSON.stringify([o.rig.pose, o.rig.ik.map(i => [i.target, i.influence])]) : '',
     dragging: () => gizmo.dragging || !!gizmo.axis || paint.active !== null,
     setDetailHook(fn) { detailHook = fn; },
     keyTimes: () => active()?.rig.keys.map(k => k.t) || [],

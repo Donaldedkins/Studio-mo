@@ -1,11 +1,13 @@
 // Car driver constraint: pick a body, wheels and doors, tap a path, and the car drives it.
 import * as THREE from '../../lib/three.module.js';
 import * as D from './core.js';
+import { testCar } from './testcar.js';
+import { partsOf, hasSkin, detachPart } from './parts.js';
 
 const clone = data => JSON.parse(JSON.stringify(data));
 const M4 = a => new THREE.Matrix4().fromArray(a);
 
-export function createDriveMode({ camera, canvas, objects, state, time, ground, history, say, ui }) {
+export function createDriveMode({ camera, canvas, objects, state, time, ground, history, say, ui, addShape, addPart, removeObject }) {
   const baked = new WeakMap();   // body object -> { key, frames, blocked }
   const overlay = new THREE.Scene();
   const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x4fd8ff, depthTest: false }));
@@ -118,6 +120,46 @@ export function createDriveMode({ camera, canvas, objects, state, time, ground, 
     drive(o); ui();
   }
 
+  // Several actions that undo with one press.
+  function together(fn) {
+    const mark = history.done[history.done.length - 1];
+    fn();
+    const steps = history.done.splice(history.done.indexOf(mark) + 1);
+    if (steps.length) history.push(() => { for (const s of [...steps].reverse()) s.undo(); }, () => { for (const s of steps) s.redo(); });
+  }
+  const start = (parts, end) => ({ version: 1, ...parts, points: [{ p: new THREE.Vector3().setFromMatrixPosition(M4(parts.base)).toArray(), speed: 1, turn: 0 }],
+    colliders: [], ground: true, loop: false, roundness: 1, ease: 'smooth', start: 0, end, doorsOpen: false, doorAngle: 70 });
+
+  function addTestCar() {
+    const preset = testCar();
+    together(() => {
+      const made = preset.parts.map(part => ({ role: part.role, o: addShape(part) }));
+      const ids = role => made.filter(x => x.role === role).map(x => String(x.o.id));
+      const o = made.find(x => x.role === 'body').o;
+      time.frames = Math.max(time.frames, preset.end);
+      commit(o, () => {
+        o.drive = start(attach(o, { wheels: ids('wheel'), doors: ids('door'), heading: 0 }), preset.end);
+        o.drive.points = preset.path.map(p => ({ p: [...p], speed: 1, turn: 0 }));
+        o.drive.colliders = [...ids('floor'), ...ids('wall')];
+        o.drive.doorsOpen = true;
+      });
+      bodyId = String(o.id); setup = null; point = 0;
+    });
+    ui();
+    say('Test car added. Press Play.');
+  }
+
+  function split(o) {
+    const pieces = partsOf(o.root);
+    if (!pieces.length) return say('This model is a single piece and cannot be split');
+    together(() => {
+      for (const piece of pieces) addPart(detachPart(o.root, piece), piece.name || 'Part');
+      removeObject(o);
+    });
+    bodyId = null; setup = null; ui();
+    say('Split into ' + pieces.length + ' parts');
+  }
+
   // ---------- tapping the path ----------
   const ray = new THREE.Raycaster();
   function tap(e) {
@@ -144,6 +186,7 @@ export function createDriveMode({ camera, canvas, objects, state, time, ground, 
     open = true; drawn = '';
     const list = meshObjects();
     title('Car driver');
+    button('＋ Add test car', addTestCar);
     if (!find(bodyId)) bodyId = String((list.find(o => o.drive) || state.selected || list[0])?.id ?? '');
     if (!list.length) return note('Add the car body and wheels to the scene first.');
     note('Car body');
@@ -214,7 +257,15 @@ export function createDriveMode({ camera, canvas, objects, state, time, ground, 
   }
 
   function setupPage(o, list, { title, note, button }) {
-    setup ||= { wheels: new Set(), doors: new Set() };
+    if (!setup) {
+      // Parts named like wheels and doors start ticked.
+      const named = pattern => new Set(list.filter(x => x !== o && pattern.test(x.name)).map(x => String(x.id)));
+      setup = o.drive ? { wheels: new Set(), doors: new Set() } : { wheels: named(/wheel|tyre|tire/i), doors: named(/door/i) };
+    }
+    if (o.kind === 'model' && partsOf(o.root).length) {
+      note('This imported model is made of several parts. Split it to pick its wheels and doors.');
+      button('Split into parts', () => split(o), true);
+    } else if (o.kind === 'model' && hasSkin(o.root)) note('This model is skinned to a skeleton, so its wheels cannot be separated here.');
     note('Place the car the way it should start, with the wheels under it. Wheels and doors must be separate scene objects.');
     const others = list.filter(x => x !== o);
     for (const [key, heading] of [['wheels', 'Wheels'], ['doors', 'Doors (optional)']]) {
@@ -231,10 +282,9 @@ export function createDriveMode({ camera, canvas, objects, state, time, ground, 
         const old = o.drive;
         if (old) rest(o);
         const parts = attach(o, { wheels: [...setup.wheels], doors: [...setup.doors], heading: old?.heading });
-        const start = { p: new THREE.Vector3().setFromMatrixPosition(M4(parts.base)).toArray(), speed: 1, turn: 0 };
         const car = new Set([String(o.id), ...setup.wheels, ...setup.doors]);
         o.drive = old ? { ...old, ...parts, colliders: old.colliders.filter(id => !car.has(id)) }
-          : { version: 1, ...parts, points: [start], colliders: [], ground: true, loop: false, roundness: 1, ease: 'smooth', start: 0, end: time.frames, doorsOpen: false, doorAngle: 70 };
+          : start(parts, time.frames);
         setup = null;
       });
     }, setup.wheels.size >= 2);

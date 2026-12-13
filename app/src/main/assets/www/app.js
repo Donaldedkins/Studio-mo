@@ -454,7 +454,19 @@ function booleanWith(otherId, op) {
   ui();
 }
 
-const driveMode = createDriveMode({ camera, canvas: renderer.domElement, objects, state, time, ground, history, say, ui: () => ui() });
+const driveMode = createDriveMode({ camera, canvas: renderer.domElement, objects, state, time, ground, history, say, ui: () => ui(),
+  addShape({ name, mesh: data, position, color }) {
+    const material = newMaterial(); material.color.setHex(color);
+    const { mesh, faceOfTri } = shape(data, material);
+    mesh.position.fromArray(position);
+    const o = add(mesh, 'prim', name);
+    o.name = name;
+    Object.assign(o, { mesh: M.clone(data), faceOfTri });
+    return o;
+  },
+  addPart(root, name) { const o = add(root, 'model', name); o.name = name; return o; },
+  removeObject: o => remove(o),
+});
 const rigMode = createRigMode({ drive: driveMode, camera, canvas: renderer.domElement, orbit, objects, state, history, say, ui: () => ui(), keysChanged: () => drawTimeline() });
 rigMode.setDetailHook(o => {
   const before = M.clone(o.mesh), after = M.clone(o.mesh);
@@ -1052,7 +1064,7 @@ async function exportFilamentObject(entry, { cap }) {
 }
 function filamentSignatureOf(entry) {
   const animated = entry.obj?.mixer ? ':t' + Math.round(time.t * time.fps) : '';
-  return objectSignature(entry.root, animated, node => liveRootSet.has(node));
+  return objectSignature(entry.root, animated + (entry.obj?.rig ? rigMode.poseSignature(entry.obj) : ''), node => liveRootSet.has(node));
 }
 function filamentLink() {
   return live.link ??= createFilamentLink({

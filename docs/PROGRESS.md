@@ -23,6 +23,14 @@ The living record of how far the project is. Read it when you arrive; add an ent
 - Tested: unit tests; headless Chromium with touch at phone size. No Android device test.
 - Not done: Android colour dialog is not used (12 fixed swatches); widget offsets are not keyframed; at 412 CSS px width the top-bar Save button is off screen (header not changed here).
 
+## 2026-12-13 - test car, imported skeletons and split models (who: Claude)
+- Branch: `anora-rig-fixes-car`.
+- Changed: Car driver has "Add test car" (body, wheels, doors, ramp, wall, path); imported models with a skeleton can be posed with Anora's rig (`modules/rig/skeleton.js`, the model's own weights are kept); multi-part imports can be split into parts (`modules/drive/parts.js`); parts named wheel/tyre/door start ticked.
+- Why: owner asked for a rigged preset to test the car constraints and to import other rigged models.
+- Tested: unit tests; headless Chromium (test car, and a generated skinned and multi-part GLB). No Android device test, no third-party models tried.
+- Not done / known issues: imported objects are still not saved in projects; a car whose wheels are one skinned mesh cannot be split; bone-animated car rigs are not converted into a car driver automatically.
+- Next: phone test.
+
 ## 2026-12-13 - rig posing fixes, rig in Filament, car driver (who: Claude)
 - Branch: `anora-rig-fixes-car` (from `anora-monitor-overlay-frame-range`). Not merged.
 - Changed: posing binds the mesh by itself (painted weights are kept); a new skeleton opens on Pose; a selected bone always has Move/Rotate/Scale; deformation runs once per drawn frame without allocations; the weight brush reaches the triangle under the finger; in Filament mode the three.js canvas now draws bones, widgets, gizmos and camera guides on top, and a mesh being posed is drawn there until Filament has its final shape (`modules/filament-preview.js`); tap picking uses the 3D view's rectangle; new Car driver (`modules/drive/`) on Rigging > Constraints.

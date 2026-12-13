@@ -423,7 +423,8 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const r = runtime.get(o), bone = R.boneById(o.rig, w.bone);
     if (!r || !bone || !drag) return;
     const constrained = R.constrainWidgetBoneMotion(
-      drag.startPosition.toArray(), candidate.toArray(), drag.head.toArray(), drag.axis.toArray(), drag.length
+      drag.startPosition.toArray(), candidate.toArray(), drag.head.toArray(), drag.axis.toArray(),
+      drag.radius, drag.length
     );
     const matrix = r.matrices.get(bone.id);
     if (!matrix) return;
@@ -437,19 +438,44 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const nextQ = new THREE.Quaternion().setFromUnitVectors(facing, desiredDirection).multiply(currentQ);
     const desiredBone = new THREE.Matrix4().compose(pivot, nextQ, currentScale);
     R.setPoseFromMatrix(o.rig, bone.id, desiredBone, r.matrices, ['r']);
-    // Axial drag changes only the bone's local-Y stretch channel. Its width and
-    // depth stay unchanged, so the skinned/parented object lengthens cleanly.
     const pose = R.poseOf(o.rig, bone.id);
     pose.stretch = Math.max(0.02, (pose.stretch ?? 1) * (constrained.length / currentLength));
     const matrices = R.solveRig(o.rig, resolver(o)).matrices;
-    const tip = R.tipOf(o.rig, bone.id, matrices);
-    const face = pivot.sub(tip).normalize();
+    const face = pivot.clone().sub(new THREE.Vector3(...constrained.position)).normalize();
     const faceQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), face);
-    const target = new THREE.Matrix4().compose(tip, faceQ, proxy.scale);
+    const target = new THREE.Matrix4().compose(new THREE.Vector3(...constrained.position), faceQ, proxy.scale);
     W.placeWidget(w, target, matrices);
-    proxy.position.copy(tip);
+    proxy.position.fromArray(constrained.position);
     proxy.quaternion.copy(faceQ);
     proxy.updateMatrix();
+    r.matrices = matrices;
+    dirty = true;
+  }
+  function moveSurroundWidget(o, w, candidate, drag) {
+    const r = runtime.get(o), bone = R.boneById(o.rig, w.bone);
+    if (!r || !bone || !drag) return;
+    const delta = candidate.clone().sub(drag.startPosition);
+    const desired = drag.startBoneMatrix.clone();
+    const position = new THREE.Vector3().setFromMatrixPosition(desired).add(delta);
+    desired.setPosition(position);
+    R.setPoseFromMatrix(o.rig, bone.id, desired, r.matrices, ['t']);
+    const matrices = R.solveRig(o.rig, resolver(o)).matrices;
+    W.placeWidget(w, proxy.matrix.clone(), matrices);
+    r.matrices = matrices;
+    dirty = true;
+  }
+  function rotateWidgetBone(o, w, drag) {
+    const r = runtime.get(o), bone = R.boneById(o.rig, w.bone);
+    if (!r || !bone || !drag) return;
+    const deltaQ = proxy.quaternion.clone().multiply(drag.startWidgetQuaternion.clone().invert());
+    const pivot = drag.controlMode === 'surround' ? drag.center : drag.head;
+    const around = new THREE.Matrix4().makeTranslation(pivot.x, pivot.y, pivot.z)
+      .multiply(new THREE.Matrix4().makeRotationFromQuaternion(deltaQ))
+      .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+    const desired = around.multiply(drag.startBoneMatrix.clone());
+    R.setPoseFromMatrix(o.rig, bone.id, desired, r.matrices, ['t', 'r']);
+    const matrices = R.solveRig(o.rig, resolver(o)).matrices;
+    W.placeWidget(w, proxy.matrix.clone(), matrices);
     r.matrices = matrices;
     dirty = true;
   }
@@ -462,7 +488,14 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const axis = new THREE.Vector3(0, 1, 0).transformDirection(matrix).normalize();
     const tip = R.tipOf(o.rig, w.bone, matrices);
     const startPosition = new THREE.Vector3().setFromMatrixPosition(W.widgetMatrix(w, matrices));
-    return { id: w.id, head, axis, length: head.distanceTo(tip), startPosition };
+    const widgetWorld = W.widgetMatrix(w, matrices);
+    const widgetQuaternion = new THREE.Quaternion();
+    widgetWorld.decompose(new THREE.Vector3(), widgetQuaternion, new THREE.Vector3());
+    return {
+      id: w.id, head, axis, length: head.distanceTo(tip), radius: head.distanceTo(startPosition),
+      startPosition, startBoneMatrix: matrix.clone(), startWidgetQuaternion: widgetQuaternion,
+      center: head.clone().lerp(tip, 0.5), controlMode: w.controlMode || 'facing',
+    };
   }
 
   gizmo.addEventListener('objectChange', () => {
@@ -473,25 +506,27 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       const w = widget();
       if (w) {
         const r = runtime.get(o);
-        if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && o.rig.widgetLimitedMotion !== false &&
-            w.bone && gizmo.mode === 'translate') {
-          const drag = widgetDrag?.id === w.id ? widgetDrag : widgetMotionStart(o, w);
+        const poseWidget = sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && !!w.bone;
+        const drag = widgetDrag?.id === w.id ? widgetDrag : (poseWidget ? widgetMotionStart(o, w) : null);
+        if (poseWidget && gizmo.mode === 'translate' && w.controlMode === 'surround') {
+          moveSurroundWidget(o, w, proxy.position.clone(), drag);
+        } else if (poseWidget && gizmo.mode === 'translate' && o.rig.widgetLimitedMotion !== false) {
           moveLimitedWidget(o, w, proxy.position.clone(), drag);
+        } else if (poseWidget && gizmo.mode === 'rotate') {
+          rotateWidgetBone(o, w, drag);
         } else {
           W.placeWidget(w, proxy.matrix.clone(), r.matrices);
-          if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone && gizmo.mode !== 'scale') {
+          // With Limited Motion disabled, retain the earlier unrestricted facing-controller
+          // translation behaviour. Scaling always changes only the widget itself.
+          if (poseWidget && gizmo.mode === 'translate' && o.rig.widgetLimitedMotion === false && w.controlMode !== 'surround') {
             const boneMatrix = r.matrices.get(w.bone);
             if (boneMatrix) {
               const pivot = new THREE.Vector3(), currentQ = new THREE.Quaternion(), scale = new THREE.Vector3();
               boneMatrix.decompose(pivot, currentQ, scale);
-              let nextQ = null;
-              if (gizmo.mode === 'translate') {
-                const direction = proxy.position.clone().sub(pivot);
-                const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
-                // Side placements are valid; a controller in the lower hemisphere cannot flip the bone downward.
-                if (direction.lengthSq() > 1e-8 && direction.dot(facing) >= -1e-5) nextQ = new THREE.Quaternion().setFromUnitVectors(facing, direction.normalize()).multiply(currentQ);
-              } else if (gizmo.mode === 'rotate') nextQ = proxy.quaternion.clone();
-              if (nextQ) {
+              const direction = proxy.position.clone().sub(pivot);
+              const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
+              if (direction.lengthSq() > 1e-8 && direction.dot(facing) >= -1e-5) {
+                const nextQ = new THREE.Quaternion().setFromUnitVectors(facing, direction.normalize()).multiply(currentQ);
                 const desired = new THREE.Matrix4().compose(pivot, nextQ, scale);
                 R.setPoseFromMatrix(o.rig, w.bone, desired, r.matrices, ['r']);
                 dirty = true;
@@ -540,7 +575,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     if (e.value) {
       dragStart = R.clone(o.rig); scaleStart = proxy.scale.x;
       const w = pick?.type === 'widget' ? widget() : null;
-      widgetDrag = w && sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && o.rig.widgetLimitedMotion !== false && gizmo.mode === 'translate'
+      widgetDrag = w && sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone
         ? widgetMotionStart(o, w) : null;
     } else if (dragStart) {
       const before = dragStart; dragStart = null; widgetDrag = null; dirty = false; refresh(o); record(o, before); ui();

@@ -3,7 +3,7 @@
 ## 2026-12-13 - Pose widget TRS modes (who: ChatGPT)
 - Branch: `anora-pose-widget-trs-2026-12-13`, based on `anora-rig-fixes-car`; isolated and not merged.
 - Changed: `modules/rig/core.js` adds TRS1 as the default and stores the selected pose target/mode; `modules/rig/mode.js` adds TRS1/TRS2 controls, preserves pose selection across sub-tabs, defaults assigned bones to their widgets, and lets TRS1 widget translation aim the bone around its pivot while widget scale remains independent. A widget in the lower/behind-pivot hemisphere cannot flip the bone downward.
-- Validation: GitHub Actions build/test workflow started on push; awaiting results. No Android device test yet.
+- Validation: Rigging tests, all repository regression tests, WebView JavaScript syntax checks, and the first isolated APK build/signature check passed on the immediately preceding implementation commit. The latest aiming/twist refinement is queued for a fresh full validation. No Android device test yet.
 - Not done: on-device feel/axis verification; no merge to trunk or release until validation and owner approval.
 
 

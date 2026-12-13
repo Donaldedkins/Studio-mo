@@ -40,14 +40,38 @@ test('limited widget motion defaults on and its ON/OFF state is keyframed', () =
   assert.equal(cloned.widgetLimitedMotion, true);
 });
 
-test('limited widget orbit projects every move onto the same radius around the bone tip', () => {
-  const anchor = [0, 1, 0], radius = 0.75;
-  const left = new THREE.Vector3(...R.constrainWidgetOrbit([-2, 1, 0], anchor, radius));
-  const right = new THREE.Vector3(...R.constrainWidgetOrbit([2, 1, 0], anchor, radius));
-  assert.ok(Math.abs(left.distanceTo(new THREE.Vector3(...anchor)) - radius) < 1e-10);
-  assert.ok(Math.abs(right.distanceTo(new THREE.Vector3(...anchor)) - radius) < 1e-10);
-  assert.ok(left.x < 0 && right.x > 0);
-  assert.ok(Math.abs(left.y - anchor[1]) < 1e-10);
+test('limited widget motion stretches axially and swings sideways on a forward semi-sphere', () => {
+  const start = [0, 1, 0], head = [0, 0, 0], axis = [0, 1, 0];
+  const side = R.constrainWidgetBoneMotion(start, [0.6, 1, 0], head, axis, 1);
+  assert.ok(Math.abs(side.length - 1) < 1e-10);
+  assert.ok(Math.abs(Math.hypot(...side.position) - 1) < 1e-10);
+  assert.ok(side.position[0] > 0);
+  assert.ok(side.position[1] > 0); // remains on the forward hemisphere
+
+  const reverseSide = R.constrainWidgetBoneMotion(start, [-0.6, 1, 0], head, axis, 1);
+  assert.ok(reverseSide.position[0] < 0);
+  assert.ok(Math.abs(reverseSide.length - 1) < 1e-10);
+
+  const forward = R.constrainWidgetBoneMotion(start, [0, 1.35, 0], head, axis, 1);
+  assert.ok(Math.abs(forward.length - 1.35) < 1e-10);
+  assert.ok(Math.abs(forward.position[1] - 1.35) < 1e-10);
+
+  const backward = R.constrainWidgetBoneMotion(start, [0, 0.7, 0], head, axis, 1);
+  assert.ok(Math.abs(backward.length - 0.7) < 1e-10);
+  assert.ok(Math.abs(backward.position[1] - 0.7) < 1e-10);
+});
+
+test('limited widget axial stretch deforms only along the bone length axis', () => {
+  const { rig, a } = chain();
+  R.poseOf(rig, a.id).stretch = 1.5;
+  const matrix = R.solveRig(rig).matrices.get(a.id);
+  const x = new THREE.Vector3(1, 0, 0).transformDirection(matrix);
+  const y = new THREE.Vector3(0, 1, 0).applyMatrix4(matrix);
+  const head = new THREE.Vector3().setFromMatrixPosition(matrix);
+  const tip = R.tipOf(rig, a.id, R.solveRig(rig).matrices);
+  assert.ok(Math.abs(tip.distanceTo(head) - 1.5) < 1e-6);
+  assert.ok(Math.abs(x.length() - 1) < 1e-6);
+  assert.equal(rig.pose[a.id].stretch, 1.5);
 });
 
 test('FK rotation carries child bones', () => {

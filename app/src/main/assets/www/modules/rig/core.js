@@ -10,7 +10,7 @@ export const clone = data => JSON.parse(JSON.stringify(data));
 
 export function createRig() {
   return {
-    version: 1, seq: 1, bones: [], pose: {}, ik: [], constraints: [], linked: true,
+    version: 1, seq: 1, bones: [], pose: {}, poseTarget: null, widgetPoseMode: 'trs1', ik: [], constraints: [], linked: true,
     weights: null, keys: [], widgets: [],
     display: { type: 'octahedral', draw: 'solid', xray: true, visible: true, widgets: true },
   };

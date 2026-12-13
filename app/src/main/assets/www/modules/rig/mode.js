@@ -23,7 +23,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   const proxy = new THREE.Object3D();
   overlay.base.add(proxy);
   const runtime = new WeakMap();   // object -> { meshes, matrices, warnings }
-  let sub = 'Bones', boneId = null, pick = null;
+  let sub = 'Bones', boneId = null, pick = null, poseSub = 'Transform', widgetDrag = null;
   let addType = 'copy-rotation', addTarget = '';
   const paint = { on: false, owner: null, draft: null, mode: 'add', radius: 0.35, strength: 0.25, active: null, version: 0 };
   let dirty = false, carPage = false, dragStart = null, open = true, userMode = 'translate', scaleStart = 1;
@@ -419,6 +419,52 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     proxy.scale.setScalar(scaleStart * factor);
     return factor;
   }
+  function moveLimitedWidget(o, w, candidate, radius) {
+    const r = runtime.get(o), bone = R.boneById(o.rig, w.bone);
+    if (!r || !bone) return;
+    let matrices = r.matrices;
+    let desired = new THREE.Vector3(...R.constrainWidgetOrbit(candidate.toArray(), R.tipOf(o.rig, bone.id, matrices).toArray(), radius));
+    // The widget orbits the bone tip while the bone keeps aiming from its head toward it.
+    // Re-solve a few times because turning the bone also moves its tip.
+    for (let i = 0; i < 4; i++) {
+      const matrix = matrices.get(bone.id);
+      if (!matrix) break;
+      const pivot = new THREE.Vector3().setFromMatrixPosition(matrix);
+      const currentQ = new THREE.Quaternion(), scale = new THREE.Vector3();
+      matrix.decompose(new THREE.Vector3(), currentQ, scale);
+      const direction = desired.clone().sub(pivot);
+      const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
+      if (direction.lengthSq() > 1e-8 && direction.dot(facing) >= -1e-5) {
+        const nextQ = new THREE.Quaternion().setFromUnitVectors(facing, direction.normalize()).multiply(currentQ);
+        const desiredBone = new THREE.Matrix4().compose(pivot, nextQ, scale);
+        R.setPoseFromMatrix(o.rig, bone.id, desiredBone, matrices, ['r']);
+        matrices = R.solveRig(o.rig, resolver(o)).matrices;
+      }
+      const tip = R.tipOf(o.rig, bone.id, matrices);
+      desired.set(...R.constrainWidgetOrbit(candidate.toArray(), tip.toArray(), radius));
+    }
+    const tip = R.tipOf(o.rig, bone.id, matrices);
+    desired.set(...R.constrainWidgetOrbit(candidate.toArray(), tip.toArray(), radius));
+    const face = tip.sub(desired);
+    if (face.lengthSq() > 1e-10) face.normalize(); else face.set(0, 0, -1);
+    // Widget drawings lie in their local XY plane; keep that face aimed at the bone tip.
+    const faceQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), face);
+    const target = new THREE.Matrix4().compose(desired, faceQ, proxy.scale);
+    W.placeWidget(w, target, matrices);
+    proxy.position.copy(desired);
+    proxy.quaternion.copy(faceQ);
+    proxy.updateMatrix();
+    r.matrices = matrices;
+    dirty = true;
+  }
+  function widgetOrbitRadius(o, w) {
+    const matrices = runtime.get(o)?.matrices;
+    if (!matrices || !w?.bone) return 0.001;
+    const center = new THREE.Vector3().setFromMatrixPosition(W.widgetMatrix(w, matrices));
+    const tip = R.tipOf(o.rig, w.bone, matrices);
+    return Math.max(center.distanceTo(tip), 0.001);
+  }
+
   gizmo.addEventListener('objectChange', () => {
     const o = active();
     if (!o || !pick) return;
@@ -427,23 +473,29 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       const w = widget();
       if (w) {
         const r = runtime.get(o);
-        W.placeWidget(w, proxy.matrix.clone(), r.matrices);
-        if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone && gizmo.mode !== 'scale') {
-          const boneMatrix = r.matrices.get(w.bone);
-          if (boneMatrix) {
-            const pivot = new THREE.Vector3(), currentQ = new THREE.Quaternion(), scale = new THREE.Vector3();
-            boneMatrix.decompose(pivot, currentQ, scale);
-            let nextQ = null;
-            if (gizmo.mode === 'translate') {
-              const direction = proxy.position.clone().sub(pivot);
-              const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
-              // Side placements are valid; a controller in the lower hemisphere cannot flip the bone downward.
-              if (direction.lengthSq() > 1e-8 && direction.dot(facing) >= -1e-5) nextQ = new THREE.Quaternion().setFromUnitVectors(facing, direction.normalize()).multiply(currentQ);
-            } else if (gizmo.mode === 'rotate') nextQ = proxy.quaternion.clone();
-            if (nextQ) {
-              const desired = new THREE.Matrix4().compose(pivot, nextQ, scale);
-              R.setPoseFromMatrix(o.rig, w.bone, desired, r.matrices, ['r']);
-              dirty = true;
+        if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && o.rig.widgetLimitedMotion !== false &&
+            w.bone && gizmo.mode === 'translate') {
+          const radius = widgetDrag?.id === w.id ? widgetDrag.radius : widgetOrbitRadius(o, w);
+          moveLimitedWidget(o, w, proxy.position.clone(), radius);
+        } else {
+          W.placeWidget(w, proxy.matrix.clone(), r.matrices);
+          if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone && gizmo.mode !== 'scale') {
+            const boneMatrix = r.matrices.get(w.bone);
+            if (boneMatrix) {
+              const pivot = new THREE.Vector3(), currentQ = new THREE.Quaternion(), scale = new THREE.Vector3();
+              boneMatrix.decompose(pivot, currentQ, scale);
+              let nextQ = null;
+              if (gizmo.mode === 'translate') {
+                const direction = proxy.position.clone().sub(pivot);
+                const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
+                // Side placements are valid; a controller in the lower hemisphere cannot flip the bone downward.
+                if (direction.lengthSq() > 1e-8 && direction.dot(facing) >= -1e-5) nextQ = new THREE.Quaternion().setFromUnitVectors(facing, direction.normalize()).multiply(currentQ);
+              } else if (gizmo.mode === 'rotate') nextQ = proxy.quaternion.clone();
+              if (nextQ) {
+                const desired = new THREE.Matrix4().compose(pivot, nextQ, scale);
+                R.setPoseFromMatrix(o.rig, w.bone, desired, r.matrices, ['r']);
+                dirty = true;
+              }
             }
           }
         }
@@ -485,8 +537,14 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     orbit.enabled = !e.value;
     const o = active();
     if (!o) return;
-    if (e.value) { dragStart = R.clone(o.rig); scaleStart = proxy.scale.x; }
-    else if (dragStart) { const before = dragStart; dragStart = null; dirty = false; refresh(o); record(o, before); ui(); }
+    if (e.value) {
+      dragStart = R.clone(o.rig); scaleStart = proxy.scale.x;
+      const w = pick?.type === 'widget' ? widget() : null;
+      widgetDrag = w && sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && o.rig.widgetLimitedMotion !== false && gizmo.mode === 'translate'
+        ? { id: w.id, radius: widgetOrbitRadius(o, w) } : null;
+    } else if (dragStart) {
+      const before = dragStart; dragStart = null; widgetDrag = null; dirty = false; refresh(o); record(o, before); ui();
+    }
   });
 
   // ---------- keys ----------
@@ -625,6 +683,18 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   }
 
   function posePage({ o, rig, b, title, note, button, slider, choose }) {
+    rig.widgetLimitedMotion ??= true;
+    button('Transform', () => { poseSub = 'Transform'; ui(); }, poseSub === 'Transform');
+    button('Widget Pose', () => { poseSub = 'Widget Pose'; ui(); }, poseSub === 'Widget Pose');
+    if (poseSub === 'Widget Pose') {
+      title('Widget Pose');
+      button(rig.widgetLimitedMotion ? 'Limited Motion · ON' : 'Limited Motion · OFF',
+        () => commit(r => { r.widgetLimitedMotion = !r.widgetLimitedMotion; }), rig.widgetLimitedMotion);
+      note(rig.widgetLimitedMotion
+        ? 'ON: the widget travels on a fixed-radius arc around the bone tip. The widget face stays aimed at the bone tip while the bone follows the widget. This state can be keyed.'
+        : 'OFF: the widget uses the normal TRS1 movement with no fixed-distance orbit. This state can be keyed.');
+      return;
+    }
     if (rig.imported) button('Remove rig', () => { const before = R.clone(rig); release(o); delete o.rig; record(o, before); boneId = pick = null; ui(); keysChanged(); });
     else if (!rig.weights) { note('Bind the mesh to make it follow the bones.'); button('Bind mesh (auto weights)', bind, true); }
     if (o.mesh && o.mesh.v.length < 60) { note('This mesh has very few points, so it cannot bend smoothly.'); button('Add mesh detail', () => detail(o)); }

@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-13 - Pose bone/widget manipulation target (who: ChatGPT)
+- Branch: `anora-build368-pose-bone-widget-target-2026-12-13` (isolated from Build 368 / `anora-rig-fixes-car`; not merged).
+- Changed: only `app/src/main/assets/www/modules/rig/mode.js` for the Pose target selector and bidirectional controller-widget/bone manipulation; uniform rig-scale handling was aligned with the existing bone scale constraint.
+- Why: owner requested that a controller widget and its assigned bone be alternate manipulation targets for the same pose, without creating a second deforming object or overwriting shared pose/keyframe data.
+- Tested: Rigging unit tests, Rigging module behaviour tests, all configured CI regression tests, JavaScript syntax checks and HDRI JVM checks passed in Build 371's scope job. The scope gate initially stopped the APK job because this progress entry was missing; the APK has not yet been compiled.
+- Not done / known issues: no Android runtime/device verification yet; widget transform conversion, direct-bone/widget visual synchronization, and shared keyframe behaviour still need hands-on validation.
+- Next: rerun CI with this log entry included; if APK builds, install and test both manipulation directions and keyframe preservation before calling the feature complete.
+
 ## 2026-12-12 - Rigging workspace integration repair
 - Started from the signed `anora-trunk` head after Build 314; retained the trunk Gradle versionCode and signing workflow rather than importing conflicting versions from the stale Rigging branch.
 - Ported only the Rigging module, its tests and its workspace registration into `app.js`; added CI execution of Rigging behaviour tests and syntax checks for nested module files.

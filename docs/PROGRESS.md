@@ -5,7 +5,8 @@
 - Corrected the facing-controller mapping so the widget keeps its authored offset, side-to-side movement follows an arc around the bone head/root, and axial movement changes bone length without changing width/depth.
 - Added automatic assignment classification: a widget centred around the middle of a bone uses enclosing/object-style control (translation moves the whole bone, rotation turns it around its centre); an offset widget uses facing/endpoint-style control. Widget scale remains independent.
 - Kept the existing separate widget/bone selection, TRS2 path, keyframe state, and direct bone manipulation.
-- Validation pending: run Rigging tests and full Android CI; device verification is still required before calling the APK complete.
+- Scope: only `modules/rig/core.js`, `mode.js`, `widgets.js`, `tests/rig.test.mjs`, and scope/progress documentation changed; no `app.js`, renderer, signing, or release changes.
+- Validation pending: full Rigging tests and Android CI; device verification is still required before calling the APK complete.
 
 
 ## 2026-12-13 - Widget Pose Limited Motion refinement (who: ChatGPT)

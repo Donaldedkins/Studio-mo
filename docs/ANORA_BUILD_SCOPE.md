@@ -12,6 +12,9 @@ Requested by the owner on 2026-12-13. New modules `modules/drive/`, `modules/fil
 ## Current task (2026-12-13): health overlay and render frame range
 Requested by the owner on 2026-12-13. New modules `modules/monitor.js`, `monitor-ui.js`, `render-range.js` with tests; `app.js` wiring; a read-only `AndroidDevice` bridge in `MainActivity.java`; `index.html` keypad position; workflow runs the new tests. No new allowlist paths.
 
+## Current task (2026-12-13): widget pivot restoration
+Requested by the owner on 2026-12-13. Scope is limited to `app/src/main/assets/www/modules/rig/core.js`, `mode.js`, `widgets.js`, `tests/rig.test.mjs`, and this scope/progress documentation. Preserve the existing Rigging mode, direct bone editing, automatic weights, skinning, IK, TRS2, animation channels, rendering and signing. The default TRS1 widget behavior distinguishes a controller surrounding the bone from an offset facing controller; facing-controller lateral motion pivots from the bone head and axial motion stretches only along the bone. Widget scale remains independent. Build and test on this isolated branch only; do not merge or publish a release without explicit approval.
+
 ## Current task (2026-12-12): live rigging mode
 Requested by the owner on 2026-12-12: non-renderable bones with solid/wire appearances, working rigging, FK/IK and weight mapping, a constraint sub-mode that can be linked or unlinked, and simple bone shapes. New code: `modules/rig/` (plus `evaluator.js` and `geometry.js` carried over from the unmerged rigging branch). `app.js` edits are hooks only; the workflow runs `tests/rig.test.mjs`. No new paths outside the allowlist.
 

@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-13): widget pose limited motion
+Requested by the owner on 2026-12-13. Focused extension of the isolated pose-widget TRS work: add a default-ON Limited Motion toggle in the Widget Pose subtab; constrain widget translation to a fixed-radius arc around the bone tip, keep the widget face aimed at that tip, retain normal TRS1 movement when OFF, and keyframe the toggle state. Only `modules/rig/core.js`, `modules/rig/mode.js`, `tests/rig.test.mjs`, and this task's progress/scope notes are in scope. No update-system, signing, APK, other branch, or release changes are authorized by this task. Keep branch builds isolated; do not merge to `anora-trunk`.
+
 ## Current task (2026-12-13): pose widget TRS modes
 Requested by the owner on 2026-12-13. Isolated edit to the existing live Rigging module: `modules/rig/core.js` and `modules/rig/mode.js`, plus `tests/rig.test.mjs` and this task's progress/scope notes. Add persistent TRS1/TRS2 widget pose modes and preserve pose target selection across sub-tabs. No other app modules, APKs, branches or releases are in scope. Branch builds and tests only; do not merge to `anora-trunk` without explicit approval.
 

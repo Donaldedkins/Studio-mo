@@ -1,3 +1,10 @@
+## 2026-12-13 - Widget Pose Limited Motion (who: ChatGPT)
+- Branch: `anora-pose-widget-trs-2026-12-13`, continuing the isolated Build 382 pose-widget work; no merge to `anora-trunk`.
+- Added: a default-ON, keyframable `Limited Motion` toggle in the Pose > Widget Pose subtab. When ON, dragging an assigned TRS1 widget projects it onto a fixed-radius orbit around the bone tip, the bone follows the widget, and the widget face is kept aimed at the bone tip. When OFF, the existing TRS1 movement path remains in use. Added regression tests for fixed-radius projection and stepped ON/OFF keyframe playback.
+- Update mechanism report: the owner reports the update mechanism on the Build 382 artifact did not work. This change deliberately does not alter signing or update code. The repository currently has no in-app update checker; APK replacement depends on Android accepting the package update (matching application ID/signing certificate and a higher versionCode). Exact device symptom still needs confirmation.
+- Validation: fresh full CI run required after this isolated edit. No Android device test yet.
+- Not done: physical test of orbit direction, exact radius feel, widget facing, animated toggle playback, and APK installation/update on the phone.
+
 # Anora 3D progress log
 
 ## 2026-12-13 - Pose widget TRS modes (who: ChatGPT)

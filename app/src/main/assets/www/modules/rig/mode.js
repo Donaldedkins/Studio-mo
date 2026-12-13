@@ -4,6 +4,7 @@ import { TransformControls } from '../../lib/jsm/controls/TransformControls.js';
 import * as R from './core.js';
 import * as S from './skin.js';
 import * as W from './widgets.js';
+import { poseSockets } from '../hierarchy.js';
 import * as K from './skeleton.js';
 import { openDrawPad } from './draw-modal.js';
 import { createOverlay, BONE_TYPES } from './overlay.js';
@@ -78,8 +79,20 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     }
     return r;
   }
+  // Objects parented to a bone ride on a socket that moves exactly like that bone's skin.
+  function followBones(o) {
+    const r = runtime.get(o);
+    poseSockets(o.root, id => {
+      const bone = o.rig && R.boneById(o.rig, id), posed = bone && r?.matrices.get(id);
+      return posed ? posed.clone().multiply(R.restMatrix(bone).invert()) : null;
+    });
+  }
   function refresh(o) {
     if (!o.rig) return;
+    refreshShape(o);
+    followBones(o);
+  }
+  function refreshShape(o) {
     if (suspended(o)) { const r = runtime.get(o); if (r?.meshes) S.restore(r.meshes); return; }
     const r = meshesOf(o);
     if (o.rig.imported) {
@@ -106,6 +119,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const r = runtime.get(o);
     if (r?.meshes) S.restore(r.meshes);
     runtime.delete(o);
+    poseSockets(o.root, () => null);
     if (o.links) { K.restoreSkeleton(o.links); delete o.links; o.mixer?.clipAction(o.clips[o.clip]).play(); }
   }
   // The imported animation would overwrite the pose every frame, so it rests while the model is rigged.

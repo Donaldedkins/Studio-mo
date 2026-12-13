@@ -8,7 +8,8 @@ export function bindMeshes(root) {
   root.updateMatrixWorld(true);
   const inverse = root.matrixWorld.clone().invert();
   const meshes = [];
-  root.traverse(node => {
+  const own = (node, fn) => { fn(node); for (const child of node.children) if (!child.userData?.anoraRoot) own(child, fn); };
+  own(root, node => {   // objects parented to this one keep their own shape
     if (!node.isMesh || node.isSkinnedMesh || node.userData?.helper) return;
     const position = node.geometry.attributes.position, normal = node.geometry.attributes.normal;
     if (!position) return;

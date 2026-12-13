@@ -24,7 +24,11 @@ import { resolveRange, outputTime } from './modules/render-range.js';
 import { liveName, objectSignature } from './modules/filament-live.js';
 import { createFilamentLink, textureCapFor } from './modules/filament-link.js';
 import './modules/ui-theme.js';
+import { textureLibrary } from './modules/model-data.js';
 import { createRigMode } from './modules/rig/mode.js';
+import { createSceneObjects } from './modules/scene-objects.js';
+import { eachOwn, parentOf, shown } from './modules/hierarchy.js';
+import { renderTree, hierarchyPage } from './modules/hierarchy-ui.js';
 import { createDriveMode } from './modules/drive/mode.js';
 import { createFilamentPreview, drawOverFilament } from './modules/filament-preview.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
@@ -97,7 +101,12 @@ function syncCameraObject(){
   camera.quaternion.copy(o.root.getWorldQuaternion(new THREE.Quaternion()));
   orbit.target.copy(camera.position).add(new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).multiplyScalar(5));
  }else{
-  o.root.position.copy(camera.position);o.root.quaternion.copy(camera.quaternion);o.root.updateMatrixWorld(true);
+  o.root.position.copy(camera.position);o.root.quaternion.copy(camera.quaternion);
+  if(o.root.parent&&o.root.parent!==scene){
+   o.root.parent.updateWorldMatrix(true,false);o.root.parent.worldToLocal(o.root.position);
+   o.root.quaternion.premultiply(o.root.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+  }
+  o.root.updateMatrixWorld(true);
  }
 }
 function cameraView(o){
@@ -259,11 +268,18 @@ function detach(o) {
     if(activeViewportCameraId===o.id)exitCameraView();
     if(renderCameraId===o.id)renderCameraId=cameraObjects().find(x=>x!==o)?.id??null;
   }
-  o.root.removeFromParent();o.video?.pause();o.root.traverse(c=>c.geometry?.dispose());objects.splice(objects.indexOf(o),1);ui();
+  o.root.removeFromParent();o.video?.pause();eachOwn(o.root,c=>c.geometry?.dispose());objects.splice(objects.indexOf(o),1);ui();
+}
+// A new object that is not in the scene yet. `numbered` is off for names that come from a file.
+function make(root, kind, name, numbered = false) {
+  const id = nextId++;
+  const o = { id, root, kind, name: numbered ? name + ' ' + id : name, mixer: null, clips: [], clip: 0, mesh: null, video: null };
+  root.traverse(c => { if (c.isMesh && kind !== 'media') { c.castShadow = c.receiveShadow = true; } ownerOf.set(c, o); });
+  return o;
 }
 function add(root, kind, name) {
-  const o = { id: nextId++, root, kind, name: name + ' ' + (nextId - 1), mixer: null, clips: [], clip: 0, mesh: null, video: null };
-  root.traverse(c => { if (c.isMesh && kind !== 'media') { c.castShadow = c.receiveShadow = true; } ownerOf.set(c, o); });
+  const o = make(root, kind, name, true);
+  sceneObjects.prepare(o);
   attach(o);
   history.push(() => detach(o), () => attach(o));
   return o;
@@ -292,15 +308,10 @@ function select(o) {
   if (o) gizmo.attach(o.root);
   ui();
 }
-function remove(o) {
-  const saved = tracks[o.id];
-  const out = () => { detach(o); delete tracks[o.id]; };
-  const back = () => { if (saved) tracks[o.id] = saved; attach(o); };
-  out();
-  history.push(back, out);
-}
+function remove(o) { sceneObjects.remove(o); }
 function duplicate(o) {
-  if (o.kind !== 'prim') return say('Duplicate works on shapes only');
+  if (sceneObjects.duplicate(o)) return;
+  if (o.kind !== 'prim') return say('Duplicate works on shapes and imported parts');
   const data = M.clone(o.mesh);
   const { mesh, faceOfTri } = shape(data, o.root.material.clone());
   mesh.position.copy(o.root.position).x += 0.8;
@@ -308,6 +319,7 @@ function duplicate(o) {
   mesh.scale.copy(o.root.scale);
   const copy = add(mesh, 'prim', 'Copy');
   Object.assign(copy, { mesh: data, faceOfTri });
+  if (parentOf(o, objects)) o.root.parent.add(mesh);
   rigMode.load(copy, rigMode.save(o));
   ui();
 }
@@ -329,7 +341,7 @@ function syncPreview() {
     return;
   }
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.8, 48, 32), o.root.material);
-  mesh.position.set(o.root.position.x, Math.max(o.root.position.y, 0.8), o.root.position.z);
+  o.root.getWorldPosition(mesh.position).y = Math.max(mesh.position.y, 0.8);
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   o.root.visible = false;
@@ -370,28 +382,15 @@ async function importModel(files) {
     model = await loader.loadAsync(url);
     if (!mtl) model.traverse(c => { if (c.isMesh) c.material = newMaterial(); });
   }
+  let clip = -1;
   if (clips.length) {
-    const choice = await ask(`This file has ${clips.length} animation(s).`, ['With animation', 'Without animation']);
-    if (choice !== 'With animation') clips = [];
-  } else say('No animation found in this file');
-
-  // Fit to about 2 units and stand it on the ground.
-  const box = new THREE.Box3().setFromObject(model);
-  const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
-  const s = 2 / (Math.max(size.x, size.y, size.z) || 1);
-  const fit = new THREE.Group(), root = new THREE.Group();
-  fit.scale.setScalar(s);
-  fit.position.set(-centre.x * s, -box.min.y * s, -centre.z * s);
-  fit.add(model);
-  root.add(fit);
-  const o = add(root, 'model', main.name.replace(/\.\w+$/, ''));
-  if (clips.length) {
-    o.clips = clips;
-    o.mixer = new THREE.AnimationMixer(model);
-    o.mixer.clipAction(clips[0]).play();
-    time.frames = Math.max(time.frames, Math.ceil(clips[0].duration * time.fps));
+    const labels = clips.slice(0, 4).map((c, i) => `${i + 1}. ${c.name || 'Animation'}`.slice(0, 28));
+    const choice = await ask(`This file has ${clips.length} animation(s). Which one should become keyframes?`, [...labels, 'No animation']);
+    clip = labels.indexOf(choice);
   }
-  model.traverse(c => { if (c.isSkinnedMesh) c.frustumCulled = false; });
+  say('Preparing parts and rig…');
+  await new Promise(next => setTimeout(next, 30));
+  sceneObjects.importModel(model, { name: main.name.replace(/\.\w+$/, ''), clips, clip });
   applyTime();
   ui();
 }
@@ -468,6 +467,7 @@ const driveMode = createDriveMode({ camera, canvas: renderer.domElement, objects
   removeObject: o => remove(o),
 });
 const rigMode = createRigMode({ drive: driveMode, camera, canvas: renderer.domElement, orbit, objects, state, history, say, ui: () => ui(), keysChanged: () => drawTimeline() });
+const sceneObjects = createSceneObjects({ objects, scene, state, history, time, rigMode, make, detach, select: o => select(o), say, ui: () => ui() });
 rigMode.setDetailHook(o => {
   const before = M.clone(o.mesh), after = M.clone(o.mesh);
   M.subdivide(after, new Set(after.f.map((_, i) => i)));
@@ -499,7 +499,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   const ray = new THREE.Raycaster();
   const view = renderer.domElement.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2((e.clientX - view.left) / view.width * 2 - 1, 1 - (e.clientY - view.top) / view.height * 2), camera);
-  const hit = ray.intersectObjects(objects.filter(o => o.root.visible).map(o => o.root), true)[0];
+  const hit = ray.intersectObjects(objects.filter(o => shown(o.root)).map(o => o.root), true).find(h => shown(h.object));
   if (!hit) {
     if (e.timeStamp - emptyTap < 350) { document.body.classList.toggle('clean'); emptyTap = 0; }
     else emptyTap = e.timeStamp;
@@ -544,7 +544,7 @@ async function customEnvironment([file]) {
 }
 function materialsOf(o) {
   const out = new Set();
-  o?.root.traverse(c => { if (c.isMesh && !c.userData.helper) [].concat(c.material).forEach(m => out.add(m)); });
+  if (o) eachOwn(o.root, c => { if (c.isMesh && !c.userData.helper) [].concat(c.material).forEach(m => out.add(m)); });
   return [...out];
 }
 function loadMap(slot) {
@@ -573,7 +573,7 @@ function loadMap(slot) {
 }
 // FBX and OBJ files use older materials; upgrade them so the sliders work.
 function upgradeMaterials(o) {
-  o.root.traverse(c => {
+  eachOwn(o.root, c => {
     if (!c.isMesh || c.userData.helper) return;
     const convert = m => {
       if (m.isMeshStandardMaterial) return m;
@@ -740,7 +740,7 @@ function applyTime() {
 // Looking through an animated camera: the view must follow the keys, not overwrite them.
 function followActiveCamera() {
   const o = objects.find(x => x.id === activeViewportCameraId);
-  if (!o || !tracks[o.id] || gizmo.dragging) return;
+  if (!o || (!tracks[o.id] && !parentOf(o, objects)) || gizmo.dragging) return;
   o.root.updateMatrixWorld(true);
   o.root.getWorldPosition(camera.position);
   o.root.getWorldQuaternion(camera.quaternion);
@@ -1034,7 +1034,7 @@ const preview = createFilamentPreview({
 let liveRootSet = new Set();   // every object root, refreshed by liveEntries(), so signatures skip child assets cheaply
 const liveEntries = () => {
   const list = [{ id: 'ground', name: 'Ground', root: ground, visible: ground.visible !== false, obj: null }];
-  for (const o of objects) if (o.kind !== 'camera' && o.root) list.push({ id: String(o.id), name: o.name, root: o.root, visible: o.root.visible !== false && (busy || !preview.hides(o)), obj: o });
+  for (const o of objects) if (o.kind !== 'camera' && o.root) list.push({ id: String(o.id), name: o.name, root: o.root, visible: shown(o.root) && (busy || !preview.hides(o)), obj: o });
   liveRootSet = new Set(list.map(e => e.root));
   return list;
 };
@@ -1484,7 +1484,8 @@ async function exportMp4() {
 }
 
 async function exportGLB() {
-  const list = objects.filter(o => o.kind !== 'media' && o.root.visible);
+  // Children travel inside their parents, so only top-level objects are handed to the exporter.
+  const list = objects.filter(o => o.kind !== 'media' && o.root.visible && !parentOf(o, objects));
   if (!list.length) return say('Nothing to export');
   editor.exit();
   clearPreview();
@@ -1797,8 +1798,7 @@ const pages = {
       button('Duplicate object', () => duplicate(o));
       button('Focus selected', () => { const b = new THREE.Box3().setFromObject(o.root); orbit.target.copy(b.getCenter(new THREE.Vector3())); });
     } else note('Select an object in Scene mode to inspect its viewport display.');
-    title('Scene objects');
-    for (const x of objects) button(x.name, () => select(x), x === o);
+    hierarchyPage({ o, objects, api: sceneObjects, select, title, note, button, choose });
   },
   'Edit / Modelling': basePages.Model,
   'Sculpt': function() {
@@ -1809,9 +1809,9 @@ const pages = {
   'Rigging': function() {
     rigMode.page({ title, note, button, toggle, slider, choose });
     const o = state.selected;
-    if (o?.clips.length) {
-      title('Imported motion clips');
-      choose(o.clips.map((c,i)=>[i,c.name||'Clip '+(i+1)]),o.clip,v=>{o.clip=+v;o.mixer?.stopAllAction();o.mixer?.clipAction(o.clips[o.clip]).play();});
+    if (o?.motions?.length > 1) {
+      title('Imported motions');
+      choose([['', 'Apply a motion…'], ...o.motions.map((m, i) => [String(i), m.name])], '', v => { if (v !== '') sceneObjects.applyMotion(o, +v); });
     }
   },
   'Motion Tracking': function() {
@@ -1875,23 +1875,17 @@ for (const name of Object.keys(pages)) {
 }
 $('modeSelect').onchange=e=>{state.tab=e.target.value;panel.hidden=false;panel.scrollTop=0;ui();};
 for(const b of $('quickModes').children)b.onclick=()=>{state.tab=b.dataset.quick;panel.hidden=false;ui();};
+function toggleVisible(o){
+  const before=o.root.visible;const apply=v=>()=>{o.root.visible=v;ui();};
+  apply(!before)();history.push(apply(before),apply(!before));
+}
 function renderScenePanel(){
-  const host=$('sceneObjects');host.replaceChildren();
-  for(const o of objects){
-    const row=document.createElement('div');row.className='scene-row';
-    const b=document.createElement('button');b.textContent=(o===state.selected?'▣ ':'□ ')+o.name;b.className=o===state.selected?'on':'';
-    b.onclick=()=>select(o);row.append(b);
-    const eye=document.createElement('button');eye.className='scene-eye';eye.title=o.root.visible?'Hide object':'Show object';eye.textContent=o.root.visible?'◉':'○';
-    eye.onclick=()=>{const before=o.root.visible;const apply=v=>()=>{o.root.visible=v;ui();};apply(!before)();history.push(apply(before),apply(!before));};row.append(eye);
-    const par=document.createElement('button');par.className='scene-parent';par.title=o.root.parent===scene?'Parent to selected':'Unparent';par.textContent=o.root.parent===scene?'⌁':'↗';
-    par.onclick=()=>{if(!state.selected||state.selected===o)return say('Select a different parent object first');const old=o.root.parent;const next=old===scene?state.selected.root:scene;const apply=p=>()=>{p.attach(o.root);ui();};apply(next)();history.push(apply(old),apply(next));ui();};
-    row.append(par);host.append(row);
-  }
-  if(!objects.length){const n=document.createElement('div');n.textContent='No objects yet';n.style.color='#8290a2';host.append(n);}
+  renderTree({host:$('sceneObjects'),objects,state,select,toggleVisible,setParent:sceneObjects.setParent,say,redraw:renderScenePanel});
 }
 $('sceneAddCube').onclick=()=>primitive('Cube');
 $('sceneAddSphere').onclick=()=>primitive('Sphere');
 $('sceneImport').onclick=()=>pickFiles(true,importModel);
+$('sceneAddGroup').onclick=()=>sceneObjects.group(state.selected&&state.selected.kind!=='camera'?[state.selected]:[]);
 let timelineExpanded = false;
 let timelineDrag = null;
 function setTimelineExpanded(expanded, height) {
@@ -1971,21 +1965,24 @@ function editorView() {
 const projects = createProjectStore({ android: window.AndroidProjects, local: (() => { try { return window.localStorage; } catch { return null; } })() });
 try { projects.migrate(); } catch (e) { console.warn('Project migration skipped', e); }
 function projectSnapshot() {
-  return {
-    format:'anora-project', version:4, animation:snapshotTracks(), name:state.projectName, savedAt:new Date().toISOString(),
+  const library=textureLibrary();
+  const data={
+    format:'anora-project', version:5, animation:snapshotTracks(), name:state.projectName, savedAt:new Date().toISOString(),
     settings:{light:{...light},camera:{...cam},environment:{...env},time:{t:time.t,fps:time.fps,frames:time.frames},renderCameraId},
-    objects:objects.filter(o=>(o.kind==='prim'&&o.mesh)||o.kind==='camera').map(o=>o.kind==='camera'?({
-      kind:'camera',id:o.id,name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
+    objects:objects.filter(o=>o.kind!=='media').map(o=>o.kind==='model'||o.kind==='group'?({...sceneObjects.pack(o,library),drive:driveMode.save(o)}):o.kind==='camera'?({
+      ...sceneObjects.common(o),kind:'camera',id:o.id,name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
     }):({
-      kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),drive:driveMode.save(o),
+      ...sceneObjects.common(o),kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),drive:driveMode.save(o),
       position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
       material: {color:o.root.material.color?.getHex?.() ?? 0xc8c8c8,roughness:o.root.material.roughness ?? .4,metalness:o.root.material.metalness ?? 0}
     }))
   };
+  data.textures=library.textures;
+  return data;
 }
 async function saveAnoraProject(download=true) {
   const data=projectSnapshot();
-  const skipped=objects.filter(o=>o.kind!=='prim' || !o.mesh).length;
+  const skipped=objects.filter(o=>o.kind==='media').length;
   const json=JSON.stringify(data);
   let stored = true;
   if (prefs.remember) stored = projects.save(data).ok;
@@ -1994,22 +1991,26 @@ async function saveAnoraProject(download=true) {
   if (download) await saveBlob(new Blob([json],{type:'application/json'}),(data.name||'Anora-Project').replace(/[^a-z0-9_-]/gi,'_')+'.anora.json');
   else if (stored) say('Project saved on this device');
   renderRecentProjects();
-  if(skipped) say('Saved editable meshes. '+skipped+' imported/media object(s) are not embedded; export those separately.');
+  if(skipped) say('Saved. '+skipped+' image/video plane(s) are not embedded; add those again after opening.');
 }
 function restoreProject(data) {
   if (!data || data.format!=='anora-project' || !Array.isArray(data.objects)) throw new Error('This is not a valid Anora project file');
+  sceneObjects.flatten();
   for (const o of [...objects]) detach(o);
+  const images=new Map();
   renderCameraId=null;activeViewportCameraId=null;cameraBookmark=null;
   history.done.length=0; history.undone.length=0;
   const restored = [];
   let restoredRenderCameraId = null;
   const idMap = new Map();
   for (const item of data.objects) {
-    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);idMap.set(String(item.id),c.id);c.cameraSettings={...cameraDefaults,...item.cameraSettings};rebuildCameraGizmo(c);if(item.isRenderCamera)restoredRenderCameraId=c.id;restored.push(c);continue;}
+    if(item.kind==='model'||item.kind==='group'){const o=sceneObjects.unpack(item,data.textures||{},images);idMap.set(String(item.id),o.id);restored.push(o);continue;}
+    if(item.kind==='camera'){const c=createCamera(item.name||'Camera');if(item.name)c.name=item.name;c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);idMap.set(String(item.id),c.id);c.cameraSettings={...cameraDefaults,...item.cameraSettings};rebuildCameraGizmo(c);if(item.isRenderCamera)restoredRenderCameraId=c.id;restored.push(c);continue;}
     const material=newMaterial();
     if(item.material){material.color.setHex(item.material.color);material.roughness=item.material.roughness;material.metalness=item.material.metalness;}
     const built=shape(item.mesh,material);
     const o=add(built.mesh,'prim',item.name||'Mesh');
+    if(item.name)o.name=item.name;
     Object.assign(o,{mesh:M.clone(item.mesh),faceOfTri:built.faceOfTri});
     idMap.set(String(item.id),o.id);
     o.root.position.fromArray(item.position||[0,0,0]);
@@ -2018,6 +2019,7 @@ function restoreProject(data) {
     rigMode.load(o,item.rig);
     restored.push(o);
   }
+  sceneObjects.relink(data.objects, idMap);
   // Car drivers name other objects, so they are linked once everything exists again.
   for (const item of data.objects) if (item.drive) driveMode.load(objects.find(o => o.id === idMap.get(String(item.id))), item.drive, idMap);
   if(data.settings){Object.assign(light,data.settings.light||{});Object.assign(cam,data.settings.camera||{});Object.assign(env,data.settings.environment||{});Object.assign(time,data.settings.time||{});}
@@ -2026,7 +2028,7 @@ function restoreProject(data) {
   state.projectName=data.name||'Imported Project';
   // The permanent scene camera is not project content; an empty project still needs a starter mesh.
   if(!cameraObjects().length)createCamera('Camera');
-  if(!restored.some(o=>o.kind==='prim'))restored.push(primitive('Cube'));
+  if(!restored.some(o=>o.kind!=='camera'))restored.push(primitive('Cube'));
   restoreTracks(data.animation, idMap);
   history.done.length=0; history.undone.length=0;
   select(restored[0]); applyTime(); applySettings(); editorView(); say('Opened '+state.projectName);
@@ -2047,6 +2049,7 @@ function renderRecentProjects() {
 function newAnoraProject() {
   // Avoid native prompt(): Android WebView may not provide a JavaScript dialog handler.
   // Keep the dedicated scene camera; clear only user-created content.
+  sceneObjects.flatten();
   for (const o of [...objects]) if (o.kind !== 'camera') detach(o);
   history.done.length=0; history.undone.length=0;
   restoreTracks({});
@@ -2127,7 +2130,7 @@ function sceneReadings() {
     if (o.kind === 'camera') continue;
     if (!o.root.visible) { hidden++; continue; }
     let own = 0;
-    o.root.traverse(c => {
+    eachOwn(o.root, c => {
       if (!c.isMesh || c.userData.helper || !c.geometry.attributes.position) return;
       own += (c.geometry.index?.count ?? c.geometry.attributes.position.count) / 3;
       verts += c.geometry.attributes.position.count;

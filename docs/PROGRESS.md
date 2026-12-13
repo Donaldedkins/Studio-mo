@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-13 - Widget pivot and authored-placement correction (who: ChatGPT)
+- Branch: `anora-widget-pivot-restoration-2026-12-13`, based on the isolated pose-widget TRS branch; no merge to `anora-trunk`.
+- Corrected the facing-controller mapping so the widget keeps its authored offset, side-to-side movement follows an arc around the bone head/root, and axial movement changes bone length without changing width/depth.
+- Added automatic assignment classification: a widget centred around the middle of a bone uses enclosing/object-style control (translation moves the whole bone, rotation turns it around its centre); an offset widget uses facing/endpoint-style control. Widget scale remains independent.
+- Kept the existing separate widget/bone selection, TRS2 path, keyframe state, and direct bone manipulation.
+- Validation pending: run Rigging tests and full Android CI; device verification is still required before calling the APK complete.
+
+
 ## 2026-12-13 - Widget Pose Limited Motion refinement (who: ChatGPT)
 - Branch: `anora-pose-widget-trs-2026-12-13`, continuing the isolated Build 382 pose-widget work; no merge to `anora-trunk`.
 - Refined: forward/backward widget drag now changes a dedicated local-axis stretch channel on the assigned bone, stretching or shortening the skinned/parented object along the bone without changing its width/depth. Sideways drag remains on a forward-facing semi-spherical arc at the current length; the widget is kept at the bone tip and faces back toward the bone. The Limited Motion toggle remains default-ON, keyframable, and OFF retains the existing TRS1 movement path.

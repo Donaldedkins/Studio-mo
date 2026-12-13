@@ -29,7 +29,27 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   let dirty = false, carPage = false, dragStart = null, open = true, userMode = 'translate', scaleStart = 1;
   let widgetId = null, placing = null;
   const widget = () => active()?.rig.widgets.find(w => w.id === widgetId) || null;
+  const widgetForBone = (o, id) => o?.rig?.widgets?.find(w => w.bone === id) || null;
   const matricesOf = o => meshesOf(o).matrices;
+  function rememberPoseTarget(o, target) {
+    if (!o?.rig) return;
+    o.rig.poseTarget = target ? { type: target.type, id: target.id } : null;
+    pick = target ? { type: target.type, id: target.id } : null;
+    if (target?.type === 'widget') { widgetId = target.id; const w = o.rig.widgets.find(x => x.id === target.id); if (w?.bone) boneId = w.bone; }
+    else if (target?.type === 'bone') boneId = target.id;
+  }
+  function defaultPoseTarget(o, id) {
+    if (!o?.rig || !id) return null;
+    const w = widgetForBone(o, id);
+    return w ? { type: 'widget', id: w.id } : { type: 'bone', id };
+  }
+  function restorePoseTarget(o) {
+    if (!o?.rig) return;
+    const saved = o.rig.poseTarget;
+    const valid = saved?.type === 'widget' ? o.rig.widgets.some(w => w.id === saved.id && w.bone) : saved?.type === 'bone' ? !!R.boneById(o.rig, saved.id) : false;
+    if (valid) rememberPoseTarget(o, saved);
+    else rememberPoseTarget(o, defaultPoseTarget(o, boneId || o.rig.bones[0]?.id));
+  }
 
   const owner = () => {
     const o = state.selected;
@@ -163,9 +183,10 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     record(o, before);
   }
   function setSub(name) {
-    sub = name; pick = null; placing = null;
+    sub = name; placing = null;
     const o = active();
     if (name === 'Bones' && paint.on) return setPaint(false);
+    if (name === 'Pose' && o) restorePoseTarget(o);
     if (name !== 'Bones' && name !== 'Look') ensureBound(o);
     if (o) refresh(o);
     ui();
@@ -345,17 +366,19 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       const w = o.rig.widgets.find(x => x.id === best.id);
       widgetId = w.id;
       if (w.bone) boneId = w.bone;
-      // Outside the Widgets page a widget is the handle for its bone.
-      if (sub !== 'Widgets' && w.bone) {
+      if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone) rememberPoseTarget(o, { type: 'widget', id: w.id });
+      else if (sub !== 'Widgets' && w.bone) {
         const ik = o.rig.linked && o.rig.ik.find(i => i.bone === w.bone && i.influence > 0 && !i.follow);
         best = ik ? { type: 'target', id: ik.id } : { type: 'bone', id: w.bone };
-      } else sub = 'Widgets';
-      pick = best;
+        sub = 'Pose'; rememberPoseTarget(o, best);
+      } else { sub = 'Widgets'; pick = best; }
+      if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2') pick = { type: 'widget', id: w.id };
     } else {
-      pick = best;
       if (best.type === 'target' || best.type === 'pole') boneId = o.rig.ik.find(i => i.id === best.id).bone;
       else boneId = best.id;
       if (sub === 'Widgets') sub = 'Pose';
+      const target = sub === 'Pose' && best.type === 'bone' ? defaultPoseTarget(o, best.id) : best;
+      rememberPoseTarget(o, target);
     }
     ui();
     return true;
@@ -367,7 +390,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const set = (position, quaternion) => { proxy.position.copy(position); proxy.quaternion.copy(quaternion); proxy.scale.setScalar(1); };
     if (usable && pick.type === 'widget') {
       const w = widget();
-      usable = sub === 'Widgets' && w && o.rig.display.widgets !== false;
+      usable = (sub === 'Widgets' || (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2')) && !!w && o.rig.display.widgets !== false;
       if (usable && !gizmo.dragging) W.widgetMatrix(w, r.matrices).decompose(proxy.position, proxy.quaternion, proxy.scale);
     } else if (usable && (pick.type === 'head' || pick.type === 'tail')) {
       const b = R.boneById(o.rig, pick.id);
@@ -401,7 +424,30 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     proxy.updateMatrix();
     if (pick.type === 'widget') {
       const w = widget();
-      if (w) W.placeWidget(w, proxy.matrix.clone(), runtime.get(o).matrices);
+      if (w) {
+        const r = runtime.get(o);
+        W.placeWidget(w, proxy.matrix.clone(), r.matrices);
+        if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone && gizmo.mode !== 'scale') {
+          const boneMatrix = r.matrices.get(w.bone);
+          if (boneMatrix) {
+            const pivot = new THREE.Vector3(), scale = new THREE.Vector3();
+            boneMatrix.decompose(pivot, new THREE.Quaternion(), scale);
+            let nextQ = null;
+            if (gizmo.mode === 'translate') {
+              const direction = proxy.position.clone().sub(pivot);
+              const b = R.boneById(o.rig, w.bone);
+              const rest = new THREE.Vector3(...b.tail).sub(new THREE.Vector3(...b.head));
+              // Do not let a controller below/behind the pivot flip the bone downward.
+              if (direction.lengthSq() > 1e-8 && direction.dot(rest) > 1e-5) nextQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+            } else if (gizmo.mode === 'rotate') nextQ = proxy.quaternion.clone();
+            if (nextQ) {
+              const desired = new THREE.Matrix4().compose(pivot, nextQ, scale);
+              R.setPoseFromMatrix(o.rig, w.bone, desired, r.matrices, ['r']);
+              dirty = true;
+            }
+          }
+        }
+      }
       return;
     }
     if (pick.type === 'head' || pick.type === 'tail') {
@@ -503,7 +549,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     button(d.draw === 'solid' ? 'View: Solid' : 'View: Wire', () => { d.draw = d.draw === 'solid' ? 'wire' : 'solid'; ui(); });
     toggle('X-ray', d, 'xray');
     title('Bone');
-    choose(rig.bones.map(b => [b.id, b.name]), bone()?.id ?? '', v => { boneId = v; if (!(sub === 'Widgets' && widget())) pick = { type: 'bone', id: v }; ui(); });
+    choose(rig.bones.map(b => [b.id, b.name]), bone()?.id ?? '', v => { boneId = v; if (sub === 'Pose') rememberPoseTarget(o, defaultPoseTarget(o, v)); else if (!(sub === 'Widgets' && widget())) pick = { type: 'bone', id: v }; ui(); });
     const b = bone();
     if (!b) note('Tap a bone in the viewport or choose one above.');
     ({ Bones: bonesPage, Pose: posePage, Widgets: widgetPage, Constraints: constraintPage, Look: lookPage })[sub]({ o, rig, b, title, note, button, toggle, slider, choose });
@@ -584,6 +630,11 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     if (o.mesh && o.mesh.v.length < 60) { note('This mesh has very few points, so it cannot bend smoothly.'); button('Add mesh detail', () => detail(o)); }
     note('FK: tap a bone and use Rotate / Move. IK: tap the pink target and drag it. ◇+ keys the whole pose.');
     button('Reset pose', () => commit(r => R.resetPose(r)));
+    const mode = rig.widgetPoseMode === 'trs2' ? 'trs2' : 'trs1';
+    title('Widget pose mode');
+    button('TRS1 · Widget drives bone', () => commit(r => { r.widgetPoseMode = 'trs1'; restorePoseTarget(o); }), mode === 'trs1');
+    button('TRS2 · Existing bone TRS', () => commit(r => { r.widgetPoseMode = 'trs2'; if (r.poseTarget?.type === 'widget') rememberPoseTarget(o, { type: 'bone', id: b?.id || boneId }); }), mode === 'trs2');
+    note(mode === 'trs1' ? 'Move the assigned widget to turn its bone around the bone pivot. Rotate turns the bone; Scale changes only the widget. A widget below the pivot will not flip the bone downward.' : 'TRS2 keeps the existing direct bone Move / Rotate / Scale behaviour.');
     if (!b) return;
     title('Transform ' + b.name);
     const p = R.poseOf(rig, b.id);
@@ -827,6 +878,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       if (data?.version !== 1 || !Array.isArray(data.bones)) return;
       o.rig = R.clone(data);
       o.rig.widgets ||= [];
+      o.rig.widgetPoseMode ||= 'trs1';
       if (!BONE_TYPES.some(t => t[0] === o.rig.display.type)) o.rig.display.type = 'octahedral';
       refresh(o);
     },

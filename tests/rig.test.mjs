@@ -65,12 +65,13 @@ test('limited widget axial stretch deforms only along the bone length axis', () 
   const { rig, a } = chain();
   R.poseOf(rig, a.id).stretch = 1.5;
   const matrix = R.solveRig(rig).matrices.get(a.id);
-  const x = new THREE.Vector3(1, 0, 0).transformDirection(matrix);
-  const y = new THREE.Vector3(0, 1, 0).applyMatrix4(matrix);
   const head = new THREE.Vector3().setFromMatrixPosition(matrix);
+  const x = new THREE.Vector3(1, 0, 0).applyMatrix4(matrix).sub(head);
+  const y = new THREE.Vector3(0, 1, 0).applyMatrix4(matrix).sub(head);
   const tip = R.tipOf(rig, a.id, R.solveRig(rig).matrices);
   assert.ok(Math.abs(tip.distanceTo(head) - 1.5) < 1e-6);
   assert.ok(Math.abs(x.length() - 1) < 1e-6);
+  assert.ok(Math.abs(y.length() - 1.5) < 1e-6);
   assert.equal(rig.pose[a.id].stretch, 1.5);
 });
 

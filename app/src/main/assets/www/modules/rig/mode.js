@@ -40,7 +40,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   }
   function defaultPoseTarget(o, id) {
     if (!o?.rig || !id) return null;
-    const w = widgetForBone(o, id);
+    const w = o.rig.widgetPoseMode === 'trs2' ? null : widgetForBone(o, id);
     return w ? { type: 'widget', id: w.id } : { type: 'bone', id };
   }
   function restorePoseTarget(o) {

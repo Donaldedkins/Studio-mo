@@ -10,7 +10,7 @@ export const clone = data => JSON.parse(JSON.stringify(data));
 
 export function createRig() {
   return {
-    version: 1, seq: 1, bones: [], pose: {}, poseTarget: null, widgetPoseMode: 'trs1', ik: [], constraints: [], linked: true,
+    version: 1, seq: 1, bones: [], pose: {}, poseTarget: null, widgetPoseMode: 'trs1', widgetLimitedMotion: true, ik: [], constraints: [], linked: true,
     weights: null, keys: [], widgets: [],
     display: { type: 'octahedral', draw: 'solid', xray: true, visible: true, widgets: true },
   };
@@ -177,6 +177,13 @@ export function tipOf(rig, id, matrices) {
   return new THREE.Vector3(0, boneLength(boneById(rig, id)), 0).applyMatrix4(matrices.get(id));
 }
 
+// Project a controller onto a fixed-radius orbit around the bone's facing tip.
+export function constrainWidgetOrbit(position, anchor, radius) {
+  const from = V(position).sub(V(anchor));
+  if (from.lengthSq() < 1e-12) from.set(1, 0, 0);
+  return V(anchor).addScaledVector(from.normalize(), Math.max(0, radius)).toArray();
+}
+
 // FABRIK on the joint positions, then the bones are swung onto the solved joints.
 function solveIK(rig, ik, matrices) {
   if (ik.enabled === false || !(ik.influence > 0)) return;
@@ -284,7 +291,7 @@ export function resetPose(rig) {
 }
 
 // ---------- keyframes ----------
-const snapshot = rig => clone({ pose: rig.pose, ik: rig.ik.map(i => ({ id: i.id, target: i.target, pole: i.pole, influence: i.influence })) });
+const snapshot = rig => clone({ pose: rig.pose, widgetLimitedMotion: rig.widgetLimitedMotion !== false, ik: rig.ik.map(i => ({ id: i.id, target: i.target, pole: i.pole, influence: i.influence })) });
 export function setPoseKey(rig, t) {
   rig.keys = rig.keys.filter(k => Math.abs(k.t - t) > 1e-4);
   rig.keys.push({ t, ...snapshot(rig) });
@@ -305,6 +312,8 @@ export function applyKeys(rig, t) {
     const q = quat(pa.r).slerp(quat(pb.r), u);
     rig.pose[bone.id] = { t: mix(pa.t, pb.t), r: new THREE.Euler().setFromQuaternion(q).toArray().slice(0, 3), s: mix(pa.s, pb.s) };
   }
+  const stateKey = u >= 1 ? b : a;
+  if (typeof stateKey.widgetLimitedMotion === 'boolean') rig.widgetLimitedMotion = stateKey.widgetLimitedMotion;
   for (const ik of rig.ik) {
     const ia = a.ik.find(i => i.id === ik.id), ib = b.ik.find(i => i.id === ik.id) || ia;
     if (!ia) continue;

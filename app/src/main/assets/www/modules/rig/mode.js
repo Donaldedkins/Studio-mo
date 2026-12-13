@@ -409,6 +409,8 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     if (pick.type === 'widget') {
       const w = widget();
       if (w && sub === 'Pose' && targetMode === 'widget' && w.bone) {
+        // Bone scale is uniform in the rig core, matching direct bone manipulation.
+        if (gizmo.mode === 'scale') { uniformDrag(); proxy.updateMatrix(); }
         // The widget is a controller, not a second bone: convert its manipulated
         // rig-space matrix back through its fixed local offset to pose the assigned bone.
         const desiredBone = proxy.matrix.clone().multiply(W.localMatrix(w).invert());

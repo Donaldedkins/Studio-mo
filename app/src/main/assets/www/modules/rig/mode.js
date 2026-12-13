@@ -435,10 +435,12 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const desiredDirection = new THREE.Vector3(...constrained.direction);
     const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
     const nextQ = new THREE.Quaternion().setFromUnitVectors(facing, desiredDirection).multiply(currentQ);
-    const factor = constrained.length / currentLength;
-    const desiredScale = currentScale.multiplyScalar(factor);
-    const desiredBone = new THREE.Matrix4().compose(pivot, nextQ, desiredScale);
-    R.setPoseFromMatrix(o.rig, bone.id, desiredBone, r.matrices, ['r', 's']);
+    const desiredBone = new THREE.Matrix4().compose(pivot, nextQ, currentScale);
+    R.setPoseFromMatrix(o.rig, bone.id, desiredBone, r.matrices, ['r']);
+    // Axial drag changes only the bone's local-Y stretch channel. Its width and
+    // depth stay unchanged, so the skinned/parented object lengthens cleanly.
+    const pose = R.poseOf(o.rig, bone.id);
+    pose.stretch = Math.max(0.02, (pose.stretch ?? 1) * (constrained.length / currentLength));
     const matrices = R.solveRig(o.rig, resolver(o)).matrices;
     const tip = R.tipOf(o.rig, bone.id, matrices);
     const face = pivot.sub(tip).normalize();

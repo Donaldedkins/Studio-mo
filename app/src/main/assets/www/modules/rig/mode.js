@@ -431,15 +431,14 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
         if (sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone && gizmo.mode !== 'scale') {
           const boneMatrix = r.matrices.get(w.bone);
           if (boneMatrix) {
-            const pivot = new THREE.Vector3(), scale = new THREE.Vector3();
-            boneMatrix.decompose(pivot, new THREE.Quaternion(), scale);
+            const pivot = new THREE.Vector3(), currentQ = new THREE.Quaternion(), scale = new THREE.Vector3();
+            boneMatrix.decompose(pivot, currentQ, scale);
             let nextQ = null;
             if (gizmo.mode === 'translate') {
               const direction = proxy.position.clone().sub(pivot);
-              const b = R.boneById(o.rig, w.bone);
-              const rest = new THREE.Vector3(...b.tail).sub(new THREE.Vector3(...b.head));
-              // Do not let a controller below/behind the pivot flip the bone downward.
-              if (direction.lengthSq() > 1e-8 && direction.dot(rest) >= -1e-5) nextQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+              const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
+              // Side placements are valid; a controller in the lower hemisphere cannot flip the bone downward.
+              if (direction.lengthSq() > 1e-8 && direction.dot(facing) >= -1e-5) nextQ = new THREE.Quaternion().setFromUnitVectors(facing, direction.normalize()).multiply(currentQ);
             } else if (gizmo.mode === 'rotate') nextQ = proxy.quaternion.clone();
             if (nextQ) {
               const desired = new THREE.Matrix4().compose(pivot, nextQ, scale);

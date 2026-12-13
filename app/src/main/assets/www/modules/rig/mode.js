@@ -23,7 +23,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   const proxy = new THREE.Object3D();
   overlay.base.add(proxy);
   const runtime = new WeakMap();   // object -> { meshes, matrices, warnings }
-  let sub = 'Bones', boneId = null, pick = null;
+  let sub = 'Bones', boneId = null, pick = null, targetMode = 'bone';
   let addType = 'copy-rotation', addTarget = '';
   const paint = { on: false, owner: null, draft: null, mode: 'add', radius: 0.35, strength: 0.25, active: null, version: 0 };
   let dirty = false, carPage = false, dragStart = null, open = true, userMode = 'translate', scaleStart = 1;
@@ -347,8 +347,11 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       if (w.bone) boneId = w.bone;
       // Outside the Widgets page a widget is the handle for its bone.
       if (sub !== 'Widgets' && w.bone) {
-        const ik = o.rig.linked && o.rig.ik.find(i => i.bone === w.bone && i.influence > 0 && !i.follow);
-        best = ik ? { type: 'target', id: ik.id } : { type: 'bone', id: w.bone };
+        if (sub === 'Pose' && targetMode === 'widget') best = { type: 'widget', id: w.id };
+        else {
+          const ik = o.rig.linked && o.rig.ik.find(i => i.bone === w.bone && i.influence > 0 && !i.follow);
+          best = ik ? { type: 'target', id: ik.id } : { type: 'bone', id: w.bone };
+        }
       } else sub = 'Widgets';
       pick = best;
     } else {
@@ -356,6 +359,10 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       if (best.type === 'target' || best.type === 'pole') boneId = o.rig.ik.find(i => i.id === best.id).bone;
       else boneId = best.id;
       if (sub === 'Widgets') sub = 'Pose';
+      if (sub === 'Pose' && targetMode === 'widget') {
+        const controller = o.rig.widgets.find(w => w.bone === boneId);
+        if (controller) { widgetId = controller.id; pick = { type: 'widget', id: controller.id }; }
+      }
     }
     ui();
     return true;
@@ -367,7 +374,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const set = (position, quaternion) => { proxy.position.copy(position); proxy.quaternion.copy(quaternion); proxy.scale.setScalar(1); };
     if (usable && pick.type === 'widget') {
       const w = widget();
-      usable = sub === 'Widgets' && w && o.rig.display.widgets !== false;
+      usable = (sub === 'Widgets' || (sub === 'Pose' && targetMode === 'widget' && w?.bone === boneId)) && w && o.rig.display.widgets !== false;
       if (usable && !gizmo.dragging) W.widgetMatrix(w, r.matrices).decompose(proxy.position, proxy.quaternion, proxy.scale);
     } else if (usable && (pick.type === 'head' || pick.type === 'tail')) {
       const b = R.boneById(o.rig, pick.id);
@@ -401,7 +408,15 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     proxy.updateMatrix();
     if (pick.type === 'widget') {
       const w = widget();
-      if (w) W.placeWidget(w, proxy.matrix.clone(), runtime.get(o).matrices);
+      if (w && sub === 'Pose' && targetMode === 'widget' && w.bone) {
+        // The widget is a controller, not a second bone: convert its manipulated
+        // rig-space matrix back through its fixed local offset to pose the assigned bone.
+        const desiredBone = proxy.matrix.clone().multiply(W.localMatrix(w).invert());
+        R.setPoseFromMatrix(o.rig, w.bone, desiredBone, runtime.get(o).matrices);
+        dirty = true;
+      } else if (w) {
+        W.placeWidget(w, proxy.matrix.clone(), runtime.get(o).matrices);
+      }
       return;
     }
     if (pick.type === 'head' || pick.type === 'tail') {
@@ -503,7 +518,18 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     button(d.draw === 'solid' ? 'View: Solid' : 'View: Wire', () => { d.draw = d.draw === 'solid' ? 'wire' : 'solid'; ui(); });
     toggle('X-ray', d, 'xray');
     title('Bone');
-    choose(rig.bones.map(b => [b.id, b.name]), bone()?.id ?? '', v => { boneId = v; if (!(sub === 'Widgets' && widget())) pick = { type: 'bone', id: v }; ui(); });
+    choose(rig.bones.map(b => [b.id, b.name]), bone()?.id ?? '', v => {
+      boneId = v;
+      const assigned = rig.widgets.find(w => w.bone === v);
+      if (sub === 'Pose' && targetMode === 'widget' && assigned) {
+        widgetId = assigned.id;
+        pick = { type: 'widget', id: assigned.id };
+      } else {
+        if (sub !== 'Widgets') pick = { type: 'bone', id: v };
+        if (sub === 'Pose' && targetMode === 'widget' && !assigned) targetMode = 'bone';
+      }
+      ui();
+    });
     const b = bone();
     if (!b) note('Tap a bone in the viewport or choose one above.');
     ({ Bones: bonesPage, Pose: posePage, Widgets: widgetPage, Constraints: constraintPage, Look: lookPage })[sub]({ o, rig, b, title, note, button, toggle, slider, choose });
@@ -585,6 +611,25 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     note('FK: tap a bone and use Rotate / Move. IK: tap the pink target and drag it. ◇+ keys the whole pose.');
     button('Reset pose', () => commit(r => R.resetPose(r)));
     if (!b) return;
+    const assignedWidget = rig.widgets.find(w => w.bone === b.id);
+    title('Manipulation target');
+    button('Bone', () => {
+      targetMode = 'bone';
+      widgetId = assignedWidget?.id || null;
+      pick = { type: 'bone', id: b.id };
+      ui();
+    }, targetMode === 'bone');
+    if (assignedWidget) {
+      button('Widget', () => {
+        targetMode = 'widget';
+        widgetId = assignedWidget.id;
+        pick = { type: 'widget', id: assignedWidget.id };
+        ui();
+      }, targetMode === 'widget');
+    } else {
+      note('Assign a controller widget to this bone to use Widget as the manipulation target.');
+      targetMode = 'bone';
+    }
     title('Transform ' + b.name);
     const p = R.poseOf(rig, b.id);
     const view = { tx: p.t[0], ty: p.t[1], tz: p.t[2], rx: p.r[0] * 180 / Math.PI, ry: p.r[1] * 180 / Math.PI, rz: p.r[2] * 180 / Math.PI, s: p.s[0] };
@@ -803,7 +848,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     overlay.base.matrix.copy(o.root.matrixWorld);
     overlay.base.matrixWorldNeedsUpdate = true;
     if (o.rig.bones.some(b => !r.matrices.has(b.id))) refresh(o);
-    overlay.update(o.rig, r.matrices, { selected: boneId, joints: false, widget: sub === 'Widgets' ? widgetId : null });
+    overlay.update(o.rig, r.matrices, { selected: boneId, joints: false, widget: (sub === 'Widgets' || (sub === 'Pose' && targetMode === 'widget')) ? widgetId : null });
     if (paint.on && paint.owner === o) overlay.showHeat(r.meshes, paint.draft, boneId, paint.version + ':' + boneId);
     placeGizmo(o);
     overlay.draw(renderer, camera, o.rig, gizmo.object ? helper : null);

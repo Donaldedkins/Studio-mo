@@ -491,10 +491,12 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     const widgetWorld = W.widgetMatrix(w, matrices);
     const widgetQuaternion = new THREE.Quaternion();
     widgetWorld.decompose(new THREE.Vector3(), widgetQuaternion, new THREE.Vector3());
+    const controlMode = w.controlMode || W.classifyWidgetControlMode(startPosition.toArray(), head.toArray(), tip.toArray());
+    w.controlMode = controlMode; // migrate older saved rigs without changing their widget placement
     return {
       id: w.id, head, axis, length: head.distanceTo(tip), radius: head.distanceTo(startPosition),
       startPosition, startBoneMatrix: matrix.clone(), startWidgetQuaternion: widgetQuaternion,
-      center: head.clone().lerp(tip, 0.5), controlMode: w.controlMode || 'facing',
+      center: head.clone().lerp(tip, 0.5), controlMode,
     };
   }
 

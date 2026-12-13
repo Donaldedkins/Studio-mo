@@ -25,6 +25,31 @@ test('new rigs default to TRS1 and persist an explicit widget pose target', () =
   assert.deepEqual(saved.poseTarget, { type: 'widget', id: 'w1' });
 });
 
+test('limited widget motion defaults on and its ON/OFF state is keyframed', () => {
+  const { rig, a } = chain();
+  assert.equal(rig.widgetLimitedMotion, true);
+  R.setPoseKey(rig, 0);
+  rig.widgetLimitedMotion = false;
+  R.setPoseKey(rig, 10);
+  R.applyKeys(rig, 5);
+  assert.equal(rig.widgetLimitedMotion, true);
+  R.applyKeys(rig, 10);
+  assert.equal(rig.widgetLimitedMotion, false);
+  rig.widgetLimitedMotion = true;
+  const cloned = R.clone(rig);
+  assert.equal(cloned.widgetLimitedMotion, true);
+});
+
+test('limited widget orbit projects every move onto the same radius around the bone tip', () => {
+  const anchor = [0, 1, 0], radius = 0.75;
+  const left = new THREE.Vector3(...R.constrainWidgetOrbit([-2, 1, 0], anchor, radius));
+  const right = new THREE.Vector3(...R.constrainWidgetOrbit([2, 1, 0], anchor, radius));
+  assert.ok(Math.abs(left.distanceTo(new THREE.Vector3(...anchor)) - radius) < 1e-10);
+  assert.ok(Math.abs(right.distanceTo(new THREE.Vector3(...anchor)) - radius) < 1e-10);
+  assert.ok(left.x < 0 && right.x > 0);
+  assert.ok(Math.abs(left.y - anchor[1]) < 1e-10);
+});
+
 test('FK rotation carries child bones', () => {
   const { rig, a, b } = chain();
   R.poseOf(rig, a.id).r = [0, 0, Math.PI / 2];

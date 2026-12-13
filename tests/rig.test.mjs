@@ -14,6 +14,17 @@ function chain() {
 }
 const tip = (rig, id) => R.tipOf(rig, id, R.solveRig(rig).matrices);
 
+test('new rigs default to TRS1 and persist an explicit widget pose target', () => {
+  const rig = R.createRig();
+  assert.equal(rig.widgetPoseMode, 'trs1');
+  assert.equal(rig.poseTarget, null);
+  rig.widgetPoseMode = 'trs2';
+  rig.poseTarget = { type: 'widget', id: 'w1' };
+  const saved = R.clone(rig);
+  assert.equal(saved.widgetPoseMode, 'trs2');
+  assert.deepEqual(saved.poseTarget, { type: 'widget', id: 'w1' });
+});
+
 test('FK rotation carries child bones', () => {
   const { rig, a, b } = chain();
   R.poseOf(rig, a.id).r = [0, 0, Math.PI / 2];

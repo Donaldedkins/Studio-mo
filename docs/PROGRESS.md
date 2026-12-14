@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-14 - import and object-handling upgrade (who: Claude)
+- Branch: `anora-import-objects-ux` (from `anora-rig-operating-spec`, plus the unmerged `anora-import-hierarchy-2026-12-13`). Not merged to trunk.
+- Changed: zip import and name-based texture matching; stray part origins centred on import; tap picks the whole model then drills in; long-press menu (isolate, delete, properties, animate in isolation, group/ungroup, origin); editable ground; in-app file browser (`storage/FileBrowser.java`, storage permissions in the manifest); Filament object limit 48 MB to 100 MB; renderer switcher needs a 3 s hold.
+- Why: owner request of 2026-12-14.
+- Tested: unit tests; headless Chromium with a generated zipped model and a stand-in file bridge. No Android device test.
+- Not done / known issues: TGA textures are not read; parts fused into one mesh in the source file cannot be separated; very large (near 100 MB) models are untested on a phone and may run out of memory, especially when saving the project.
+- Next: phone test, then merge to `anora-trunk` on the owner's approval.
+
 ## 2026-12-13 - Widget pivot and authored-placement correction (who: ChatGPT)
 - Branch: `anora-widget-pivot-restoration-2026-12-13`, based on the isolated pose-widget TRS branch; no merge to `anora-trunk`.
 - Corrected the facing-controller mapping so the widget keeps its authored offset, side-to-side movement follows an arc around the bone head/root, and axial movement changes bone length without changing width/depth.
@@ -72,6 +80,7 @@ The living record of how far the project is. Read it when you arrive; add an ent
 - Next: phone test, then merge to `anora-trunk` on the owner's approval (this includes the rigging work).
 
 ## Current state (updated 2026-12-13)
+- Newest work: branch `anora-import-hierarchy-2026-12-13` (build 396 plus editable-rig import and object hierarchy); awaiting a phone test and approval to merge into `anora-trunk`.
 - Branch `anora-rig-fixes-car`: rigging fixes and car driver (includes the unmerged rigging and overlay work); awaiting a phone test.
 - Branch `anora-filament-live-v2` (from trunk): Filament per-object live sync, smooth shading, rotating HDRI background and live AO; awaiting CI and a phone test. See the 2026-12-12 log entry.
 - Branch `anora-storage-and-modules` (not yet merged, not yet tested on a device): projects now save as files in private app storage instead of WebView `localStorage`; old saved projects migrate automatically on first launch; first two modules (`modules/storage.js`, `modules/frames.js`) split out of `app.js`.
@@ -110,6 +119,13 @@ The living record of how far the project is. Read it when you arrive; add an ent
 - Tested: node tests; headless browser click-through without errors. Not tested on a phone.
 - Not done / known issues: touch feel of gizmos and painting needs a phone test. Imported skeleton models keep their own weights and translation.
 - Next: phone test, then merge to `anora-trunk` if approved.
+
+## 2026-12-13 - import keeps rigs and parts, object hierarchy, update check of build 396 (who: Claude)
+- Branch: `anora-import-hierarchy-2026-12-13` (from `anora-pose-widget-trs-2026-12-13`, build 396). Not merged.
+- Update check: build 396 and release 317 are signed with the same certificate (SHA-256 fe5ac973...) and 396 has the higher versionCode, so 396 can install over 317; no signing or Gradle change was needed. 396 is a branch artifact only (not a release). Installs of build 311 or older used throwaway keys and need one uninstall (export projects first).
+- Changed: imported skeletons become ordinary Anora rigs with the model's weights (bones, weights, IK, widgets all editable); clips become Anora keys (rig: up to 8 switchable motions); each model part is its own object in the file's hierarchy; new parenting, parent-to-bone, groups, tree list, centre pivot; deleting a parent keeps its children; imported models, groups and parents are saved in projects (format version 5); shapes and cameras no longer gain a number on every reopen.
+- Tested: all Node tests; headless Chromium with generated GLB (skinned + animated, multi-part) and OBJ/MTL/PNG: import, keys, pose, parent to bone, group, undo, duplicate, save, reload. NOT tested on a phone, with FBX, or with third-party models.
+- Not done / known issues: morph targets (shape keys) are dropped; image/video planes are still not saved; GLB export does not write Anora keys or skeletons (imported clips are no longer passed through to the export); very dense models with long clips take a while to convert; projects with large textures get big.
 
 ## 2026-12-12 - Fix "App not installed" on upgrade (who: Claude)
 - Branch: `anora-fix-upgrade-signing` (from `anora-trunk`).

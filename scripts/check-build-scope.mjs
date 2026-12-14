@@ -8,6 +8,8 @@ const allowed = new Set([
   'app/src/main/java/com/studio/m0/render/FilamentRenderer.java',
   'app/src/main/java/com/studio/m0/render/FilamentSceneBridge.java',
   'app/build.gradle',
+  // In-app file browser permissions (owner request, 2026-12-14).
+  'app/src/main/AndroidManifest.xml',
   'tests/render-engine.test.mjs',
   'scripts/check-build-scope.mjs',
   'docs/ANORA_BUILD_SCOPE.md',

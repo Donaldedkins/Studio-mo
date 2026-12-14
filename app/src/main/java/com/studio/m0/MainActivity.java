@@ -26,6 +26,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import com.studio.m0.render.FilamentRenderer;
 import com.studio.m0.render.FilamentSceneBridge;
+import com.studio.m0.storage.FileBrowser;
 import com.studio.m0.storage.ProjectStorage;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
@@ -78,6 +79,9 @@ public class MainActivity extends Activity {
         // Projects live as files in private app storage, not in WebView localStorage.
         web.addJavascriptInterface(new ProjectStorage(getFilesDir()), "AndroidProjects");
 
+        final FileBrowser files = new FileBrowser(this);
+        web.addJavascriptInterface(files, "AndroidFiles");
+
         // Serve the bundled files from a private https address so JavaScript modules load.
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -85,6 +89,15 @@ public class MainActivity extends Activity {
                 Uri u = r.getUrl();
                 if (!"app.local".equals(u.getHost())) return null;
                 String path = u.getPath().substring(1);
+                if (path.startsWith("_file/")) {
+                    try {
+                        return new WebResourceResponse("application/octet-stream", null,
+                                files.open("/" + path.substring(6)));
+                    } catch (IOException e) {
+                        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not found",
+                                null, new ByteArrayInputStream(new byte[0]));
+                    }
+                }
                 String type = path.endsWith(".js") ? "text/javascript"
                         : path.endsWith(".html") ? "text/html" : "application/octet-stream";
                 try {

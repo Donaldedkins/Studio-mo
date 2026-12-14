@@ -145,13 +145,13 @@ test('an object too big even with tiny textures fails alone and the rest still l
   t.exported.length = 0;
   const bigLink = createFilamentLink({
     bridge: t.bridge, listObjects: () => entries, signatureOf: e => e.sig, matrixOf: () => identity(),
-    exportGlb: async e => new Uint8Array(e.id === 'huge' ? 49 * 1024 * 1024 : 100),
+    exportGlb: async e => new Uint8Array(e.id === 'huge' ? 101 * 1024 * 1024 : 100),
     report: () => {}, sleep: async () => {}, clock: () => 1,
   });
   const { failed } = await bigLink.syncAll();
   assert.equal(failed.length, 1);
   assert.equal(failed[0].name, 'Huge');
-  assert.match(failed[0].message, /48\.0 MB|limit/);
+  assert.match(failed[0].message, /100\.0 MB|limit/);
   assert.equal(t.bridge.getObjectState('2'), 'ready');
 });
 

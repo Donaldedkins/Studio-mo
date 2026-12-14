@@ -1,5 +1,11 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-13): model import, editable rigs and object hierarchy
+Requested by the owner on 2026-12-13 ("fix import features ... rig survives and is editable ... parts hierarchy ... parenting or influence or grouping", and check that build 396 updates cleanly). New modules `modules/import/`, `modules/hierarchy.js`, `hierarchy-ui.js`, `scene-objects.js`, `model-data.js`, test `tests/import.test.mjs`; hooks in `app.js`, `index.html` (Group button), `modules/rig/skin.js` and `mode.js`, the workflow (runs the new test). No signing, Gradle, manifest or release-setting changes. Based on build 396; do not merge to `anora-trunk` without the owner's approval.
+
+## Current task (2026-12-14): import and object-handling upgrade
+Requested by the owner on 2026-12-14: zip import with textures and rigs, kept hierarchy, group/ungroup, set origin, long-press object menu (isolate, delete, properties, animate in isolation), editable ground, in-app file browser, 100 MB object limit, 3 s hold for the renderer switcher. Adds `AndroidManifest.xml` to the allowlist for storage permissions used by the file browser. New modules under `modules/import/`, `modules/objects/`, `modules/files/`, `storage/FileBrowser.java`; `app.js` hooks. No signing or release changes.
+
 ## Current task (2026-12-13): widget pose limited motion
 Requested by the owner on 2026-12-13. Focused extension of the isolated pose-widget TRS work: add a default-ON Limited Motion toggle in the Widget Pose subtab; forward/backward widget translation changes the bone's axial stretch (and therefore the length of its skinned/parented object), while sideways translation swings the widget on a forward-facing semi-spherical arc. Keep the widget facing the bone tip, retain normal TRS1 movement when OFF, and keyframe the toggle state. Only `modules/rig/core.js`, `modules/rig/mode.js`, `tests/rig.test.mjs`, and this task's progress/scope notes are in scope. No update-system, signing, APK, other branch, or release changes are authorized by this task. Keep branch builds isolated; do not merge to `anora-trunk`.
 

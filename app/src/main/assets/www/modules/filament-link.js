@@ -14,7 +14,7 @@ export const CHUNK_BYTES = 192 * 1024;
 /** Textures are shrunk until one object's GLB fits this. */
 export const OBJECT_BUDGET = 12 * 1024 * 1024;
 /** Same limit as FilamentSceneBridge.MAX_OBJECT_BYTES. */
-export const OBJECT_HARD_LIMIT = 48 * 1024 * 1024;
+export const OBJECT_HARD_LIMIT = 100 * 1024 * 1024;
 export const TEXTURE_CAPS = [2048, 1024, 512, 256, 128, 64];
 export const MAX_RETRIES = 5;
 

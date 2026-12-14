@@ -18,7 +18,7 @@ test('viewport selector exposes only the real Original and Filament backends', (
 const link = readFileSync(new URL('../app/src/main/assets/www/modules/filament-link.js', import.meta.url), 'utf8');
 
 test('Filament receives one small GLB per object, never the whole scene', () => {
-  assert.match(bridge, /MAX_OBJECT_BYTES = 48 \* 1024 \* 1024/);
+  assert.match(bridge, /MAX_OBJECT_BYTES = 100 \* 1024 \* 1024/);
   assert.match(bridge, /public synchronized boolean beginObject\(String id\)/);
   assert.match(bridge, /target\.loadObject\(id, bytes,/);
   assert.doesNotMatch(bridge, /MAX_SCENE_BYTES|beginScene|finishScene/);

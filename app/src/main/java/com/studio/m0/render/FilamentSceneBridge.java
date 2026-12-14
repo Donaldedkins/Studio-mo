@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class FilamentSceneBridge {
     /** Upper bound for one object's GLB. The page shrinks textures first, so this is only reached by huge meshes. */
-    private static final int MAX_OBJECT_BYTES = 48 * 1024 * 1024;
+    private static final int MAX_OBJECT_BYTES = 100 * 1024 * 1024;
     private final Activity activity;
     private final FrameLayout host;
     private volatile FilamentRenderer renderer;
@@ -121,7 +121,7 @@ public final class FilamentSceneBridge {
             if ((long) pending.size() + chunk.length > MAX_OBJECT_BYTES) {
                 pending = null;
                 pendingId = null;
-                lastError = "Object is larger than the 48 MB Filament transfer limit";
+                lastError = "Object is larger than the 100 MB Filament transfer limit";
                 return false;
             }
             pending.write(chunk, 0, chunk.length);

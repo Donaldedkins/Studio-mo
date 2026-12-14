@@ -103,6 +103,14 @@ The living record of how far the project is. Read it when you arrive; add an ent
 
 ## Log
 
+## 2026-12-14 - Rigging rebuilt to the owner's operating spec (who: Claude)
+- Branch: `anora-rig-operating-spec` (from `anora-widget-pivot-restoration-2026-12-13`).
+- Changed (`modules/rig/`, `tests/rig.test.mjs`): child bones only turn about their base; extrude from tip or base; per-bone FK/IK with an IK driver outside the solve; Edit bones toggle; assigning to the mesh is a manual step; assigned widgets are rigid handles, locked unless Edit widget is on; low-poly meshes get extra points while rigged (Bend detail). Removed the Limited Motion toggle.
+- Why: owner's spec of 2026-12-14.
+- Tested: node tests; headless browser click-through without errors. Not tested on a phone.
+- Not done / known issues: touch feel of gizmos and painting needs a phone test. Imported skeleton models keep their own weights and translation.
+- Next: phone test, then merge to `anora-trunk` if approved.
+
 ## 2026-12-12 - Fix "App not installed" on upgrade (who: Claude)
 - Branch: `anora-fix-upgrade-signing` (from `anora-trunk`).
 - Cause: every published APK (checked 99, 101, 163, 169, 177, 183, 311) was signed with a different key. Gradle never read `~/.android/debug.keystore`; on the CI runner it looked elsewhere and generated a new key during each build. The repository secret was written but not used. versionCode was also stuck at 9.

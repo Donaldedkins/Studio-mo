@@ -23,10 +23,11 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   const proxy = new THREE.Object3D();
   overlay.base.add(proxy);
   const runtime = new WeakMap();   // object -> { meshes, matrices, warnings }
-  let sub = 'Bones', boneId = null, pick = null, poseSub = 'Transform', widgetDrag = null;
+  let sub = 'Bones', boneId = null, pick = null;
   let addType = 'copy-rotation', addTarget = '';
   const paint = { on: false, owner: null, draft: null, mode: 'add', radius: 0.35, strength: 0.25, active: null, version: 0 };
   let dirty = false, carPage = false, dragStart = null, open = true, userMode = 'translate', scaleStart = 1;
+  let editingWidget = null, ikRoot = null, dragInfo = null;
   let widgetId = null, placing = null;
   const widget = () => active()?.rig.widgets.find(w => w.id === widgetId) || null;
   const widgetForBone = (o, id) => o?.rig?.widgets?.find(w => w.bone === id) || null;
@@ -69,9 +70,13 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   function meshesOf(o) {
     let r = runtime.get(o);
     if (!r) runtime.set(o, r = { meshes: null, matrices: new Map(), warnings: [] });
-    const stale = !r.meshes || r.meshes.some(m => m.node.geometry !== m.geometry);
+    const want = o.rig.weights || paint.owner === o ? String(o.rig.detail) : 'none';
+    const stale = !r.meshes || r.want !== want || r.meshes.some(m => m.node.geometry !== m.geometry);
     if (stale) {
       if (r.meshes) S.restore(r.meshes);
+      S.thin(o.root);
+      r.want = want;
+      if (want !== 'none' && !o.rig.imported) S.thicken(o.root, o.rig);
       r.meshes = o.rig.imported ? [] : S.bindMeshes(o.root);
       if (o.rig.weights) S.fillWeights(o.rig, o.rig.weights, r.meshes);
       if (paint.owner === o) S.fillWeights(o.rig, paint.draft, r.meshes);
@@ -80,7 +85,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   }
   function refresh(o) {
     if (!o.rig) return;
-    if (suspended(o)) { const r = runtime.get(o); if (r?.meshes) S.restore(r.meshes); return; }
+    if (suspended(o)) { const r = runtime.get(o); if (r?.meshes) S.restore(r.meshes); S.thin(o.root); runtime.delete(o); return; }
     const r = meshesOf(o);
     if (o.rig.imported) {
       const solved = R.solveRig(o.rig, resolver(o));
@@ -105,6 +110,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   function release(o) {
     const r = runtime.get(o);
     if (r?.meshes) S.restore(r.meshes);
+    S.thin(o.root);
     runtime.delete(o);
     if (o.links) { K.restoreSkeleton(o.links); delete o.links; o.mixer?.clipAction(o.clips[o.clip]).play(); }
   }
@@ -164,14 +170,13 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       rig.weights = null; rig.painted = false;
       pick = { type: 'bone', id: boneId };
     });
-    // Straight to posing, bound, so Move / Rotate / Scale change the mesh at once.
-    if (owner()?.rig?.bones.length) setSub('Pose');
+    if (owner()?.rig?.bones.length) setSub('Bones');
   }
   // Posing a mesh that is not bound would move bones only, so binding happens by itself.
   // Painted weights are never replaced; automatic ones are rebuilt after bones are added or refitted.
   function ensureBound(o) {
     const rig = o?.rig;
-    if (!rig?.bones.length || rig.painted || rig.imported) return;
+    if (!rig?.bones.length || !rig.weights || rig.painted || rig.imported) return;
     const signature = R.boneSignature(rig);
     if (rig.weights && (!rig.bound || rig.bound === signature)) return;
     const r = meshesOf(o);
@@ -185,7 +190,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   function setSub(name) {
     sub = name; placing = null;
     const o = active();
-    if (name === 'Bones' && paint.on) return setPaint(false);
+    if (name !== 'Bones' && paint.on) setPaint(false);
     if (name === 'Pose' && o) restorePoseTarget(o);
     if (name !== 'Bones' && name !== 'Look') ensureBound(o);
     if (o) refresh(o);
@@ -213,7 +218,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       paint.on = true; paint.owner = o;
       paint.draft = o.rig.weights ? R.clone(o.rig.weights) : S.fillWeights(o.rig, {}, r.meshes);
       if (!bone()) boneId = o.rig.bones[0].id;
-      if (sub === 'Bones') sub = 'Pose';
+      sub = 'Bones';
       say('Weight mapping on: drag on the mesh to paint, drag empty space to orbit');
     } else {
       paint.on = false; const was = paint.owner; paint.owner = paint.draft = paint.active = null;
@@ -351,7 +356,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
         test(b.head, { type: 'head', id: b.id }, 6);
         test(b.tail, { type: 'tail', id: b.id }, 8);
       } else if (o.rig.linked) for (const ik of o.rig.ik) if (ik.influence > 0) {
-        test(ik.target, { type: 'target', id: ik.id }, 10);
+        if (!ik.driver) test(ik.target, { type: 'target', id: ik.id }, 10);
         if (ik.usePole) test(ik.pole, { type: 'pole', id: ik.id }, 10);
       }
       for (const b of o.rig.bones) {
@@ -406,8 +411,14 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     } else if (usable) {
       usable = sub !== 'Widgets' || !widget();
       usable = usable && r.matrices.has(pick.id);
-      if (usable && !gizmo.dragging) r.matrices.get(pick.id).decompose(proxy.position, proxy.quaternion, proxy.scale);
+      if (usable && !gizmo.dragging) {
+        r.matrices.get(pick.id).decompose(proxy.position, proxy.quaternion, proxy.scale);
+        const b = R.boneById(o.rig, pick.id);
+        if (sub !== 'Bones' && mode === 'translate' && b.parent && !o.rig.imported) proxy.position.copy(R.tipOf(o.rig, b.id, r.matrices));
+      }
     }
+    const space = pick?.type === 'bone' ? 'local' : 'world';
+    if (gizmo.space !== space) gizmo.setSpace(space);
     if (usable) { if (gizmo.mode !== mode) gizmo.setMode(mode); if (gizmo.object !== proxy) gizmo.attach(proxy); gizmo.size = 0.75; }
     else if (gizmo.object) gizmo.detach();
     helper.visible = !!usable;
@@ -419,124 +430,50 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     proxy.scale.setScalar(scaleStart * factor);
     return factor;
   }
-  function moveLimitedWidget(o, w, candidate, drag) {
-    const r = runtime.get(o), bone = R.boneById(o.rig, w.bone);
-    if (!r || !bone || !drag) return;
-    const constrained = R.constrainWidgetBoneMotion(
-      drag.startPosition.toArray(), candidate.toArray(), drag.head.toArray(), drag.axis.toArray(),
-      drag.radius, drag.length
-    );
-    const matrix = r.matrices.get(bone.id);
-    if (!matrix) return;
-    const pivot = new THREE.Vector3().setFromMatrixPosition(matrix);
-    const currentQ = new THREE.Quaternion(), currentScale = new THREE.Vector3();
-    matrix.decompose(new THREE.Vector3(), currentQ, currentScale);
-    const currentTip = R.tipOf(o.rig, bone.id, r.matrices);
-    const currentLength = Math.max(currentTip.distanceTo(pivot), 1e-5);
-    const desiredDirection = new THREE.Vector3(...constrained.direction);
-    const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
-    const nextQ = new THREE.Quaternion().setFromUnitVectors(facing, desiredDirection).multiply(currentQ);
-    const desiredBone = new THREE.Matrix4().compose(pivot, nextQ, currentScale);
-    R.setPoseFromMatrix(o.rig, bone.id, desiredBone, r.matrices, ['r']);
-    const pose = R.poseOf(o.rig, bone.id);
-    pose.stretch = Math.max(0.02, (pose.stretch ?? 1) * (constrained.length / currentLength));
-    const matrices = R.solveRig(o.rig, resolver(o)).matrices;
-    const face = pivot.clone().sub(new THREE.Vector3(...constrained.position)).normalize();
-    const faceQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), face);
-    const target = new THREE.Matrix4().compose(new THREE.Vector3(...constrained.position), faceQ, proxy.scale);
-    W.placeWidget(w, target, matrices);
-    proxy.position.fromArray(constrained.position);
-    proxy.quaternion.copy(faceQ);
-    proxy.updateMatrix();
-    r.matrices = matrices;
-    dirty = true;
-  }
-  function moveSurroundWidget(o, w, candidate, drag) {
-    const r = runtime.get(o), bone = R.boneById(o.rig, w.bone);
-    if (!r || !bone || !drag) return;
-    const delta = candidate.clone().sub(drag.startPosition);
-    const desired = drag.startBoneMatrix.clone();
-    const position = new THREE.Vector3().setFromMatrixPosition(desired).add(delta);
-    desired.setPosition(position);
-    R.setPoseFromMatrix(o.rig, bone.id, desired, r.matrices, ['t']);
-    const matrices = R.solveRig(o.rig, resolver(o)).matrices;
-    W.placeWidget(w, proxy.matrix.clone(), matrices);
-    r.matrices = matrices;
-    dirty = true;
-  }
-  function rotateWidgetBone(o, w, drag) {
-    const r = runtime.get(o), bone = R.boneById(o.rig, w.bone);
-    if (!r || !bone || !drag) return;
-    const deltaQ = proxy.quaternion.clone().multiply(drag.startWidgetQuaternion.clone().invert());
-    const pivot = drag.controlMode === 'surround' ? drag.center : drag.head;
-    const around = new THREE.Matrix4().makeTranslation(pivot.x, pivot.y, pivot.z)
-      .multiply(new THREE.Matrix4().makeRotationFromQuaternion(deltaQ))
-      .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z));
-    const desired = around.multiply(drag.startBoneMatrix.clone());
-    R.setPoseFromMatrix(o.rig, bone.id, desired, r.matrices, ['t', 'r']);
-    const matrices = R.solveRig(o.rig, resolver(o)).matrices;
-    W.placeWidget(w, proxy.matrix.clone(), matrices);
-    r.matrices = matrices;
-    dirty = true;
-  }
-  function widgetMotionStart(o, w) {
+  // An assigned widget is a rigid handle on its bone: it moves the bone and rides along with it.
+  const locked = w => !!w?.bone && editingWidget !== w.id;
+  function dragContext(o) {
     const matrices = runtime.get(o)?.matrices;
-    if (!matrices || !w?.bone) return null;
-    const matrix = matrices.get(w.bone);
-    if (!matrix) return null;
-    const head = new THREE.Vector3().setFromMatrixPosition(matrix);
-    const axis = new THREE.Vector3(0, 1, 0).transformDirection(matrix).normalize();
-    const tip = R.tipOf(o.rig, w.bone, matrices);
-    const startPosition = new THREE.Vector3().setFromMatrixPosition(W.widgetMatrix(w, matrices));
-    const widgetWorld = W.widgetMatrix(w, matrices);
-    const widgetQuaternion = new THREE.Quaternion();
-    widgetWorld.decompose(new THREE.Vector3(), widgetQuaternion, new THREE.Vector3());
-    const controlMode = w.controlMode || W.classifyWidgetControlMode(startPosition.toArray(), head.toArray(), tip.toArray());
-    w.controlMode = controlMode; // migrate older saved rigs without changing their widget placement
+    if (!matrices || !pick) return null;
+    const w = pick.type === 'widget' ? widget() : null;
+    const id = w ? w.bone : pick.id;
+    const start = matrices.get(id);
+    if (!start) return null;
     return {
-      id: w.id, head, axis, length: head.distanceTo(tip), radius: head.distanceTo(startPosition),
-      startPosition, startBoneMatrix: matrix.clone(), startWidgetQuaternion: widgetQuaternion,
-      center: head.clone().lerp(tip, 0.5), controlMode,
+      id, start: start.clone(), position: proxy.position.clone(), quaternion: proxy.quaternion.clone(),
+      target: Object.fromEntries(o.rig.ik.map(i => [i.id, [...i.target]])),
     };
+  }
+  function driveBone(o, w, drag) {
+    const r = runtime.get(o), bone = R.boneById(o.rig, drag.id);
+    const head = new THREE.Vector3().setFromMatrixPosition(drag.start);
+    const move = proxy.position.clone().sub(drag.position);
+    const ik = R.driverIK(o.rig, bone.id) || R.ikOf(o.rig, bone.id);
+    const context = { matrices: r.matrices, start: drag.start, target: drag.target };
+    if (gizmo.mode === 'translate') {
+      const rootHandle = !bone.parent && w.controlMode === 'surround';
+      if (ik?.influence > 0 || rootHandle) R.poseBone(o.rig, bone.id, { ...context, move });
+      else R.swingBone(o.rig, bone.id, r.matrices, drag.start, drag.position.clone().sub(head), proxy.position.clone().sub(head));
+    } else if (gizmo.mode === 'rotate') {
+      const q = proxy.quaternion.clone().multiply(drag.quaternion.clone().invert());
+      R.poseBone(o.rig, bone.id, { ...context, desired: R.turnAbout(drag.start, q) });
+    } else return;
+    r.matrices = R.solveRig(o.rig, resolver(o)).matrices;
+    W.widgetMatrix(w, r.matrices).decompose(proxy.position, proxy.quaternion, new THREE.Vector3());
+    dirty = true;
   }
 
   gizmo.addEventListener('objectChange', () => {
     const o = active();
     if (!o || !pick) return;
     proxy.updateMatrix();
+    const drag = dragInfo;
     if (pick.type === 'widget') {
       const w = widget();
-      if (w) {
-        const r = runtime.get(o);
-        const poseWidget = sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && !!w.bone;
-        const drag = widgetDrag?.id === w.id ? widgetDrag : (poseWidget ? widgetMotionStart(o, w) : null);
-        if (poseWidget && gizmo.mode === 'translate' && w.controlMode === 'surround') {
-          moveSurroundWidget(o, w, proxy.position.clone(), drag);
-        } else if (poseWidget && gizmo.mode === 'translate' && o.rig.widgetLimitedMotion !== false) {
-          moveLimitedWidget(o, w, proxy.position.clone(), drag);
-        } else if (poseWidget && gizmo.mode === 'rotate') {
-          rotateWidgetBone(o, w, drag);
-        } else {
-          W.placeWidget(w, proxy.matrix.clone(), r.matrices);
-          // With Limited Motion disabled, retain the earlier unrestricted facing-controller
-          // translation behaviour. Scaling always changes only the widget itself.
-          if (poseWidget && gizmo.mode === 'translate' && o.rig.widgetLimitedMotion === false && w.controlMode !== 'surround') {
-            const boneMatrix = r.matrices.get(w.bone);
-            if (boneMatrix) {
-              const pivot = new THREE.Vector3(), currentQ = new THREE.Quaternion(), scale = new THREE.Vector3();
-              boneMatrix.decompose(pivot, currentQ, scale);
-              const direction = proxy.position.clone().sub(pivot);
-              const facing = new THREE.Vector3(0, 1, 0).applyQuaternion(currentQ);
-              if (direction.lengthSq() > 1e-8 && direction.dot(facing) >= -1e-5) {
-                const nextQ = new THREE.Quaternion().setFromUnitVectors(facing, direction.normalize()).multiply(currentQ);
-                const desired = new THREE.Matrix4().compose(pivot, nextQ, scale);
-                R.setPoseFromMatrix(o.rig, w.bone, desired, r.matrices, ['r']);
-                dirty = true;
-              }
-            }
-          }
-        }
-      }
+      if (!w) return;
+      if (!locked(w)) W.placeWidget(w, proxy.matrix.clone(), runtime.get(o).matrices);
+      else if (drag) driveBone(o, w, drag);
+      dirty = true;
       return;
     }
     if (pick.type === 'head' || pick.type === 'tail') {
@@ -563,10 +500,11 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
         const factor = uniformDrag();
         R.setBoneEnds(o.rig, b.id, b.head, tail.sub(head).multiplyScalar(factor).add(head).toArray());
       }
-    } else {
-      if (gizmo.mode === 'scale') { uniformDrag(); proxy.updateMatrix(); }
-      const parts = { translate: ['t'], rotate: ['r'], scale: ['s'] }[gizmo.mode];
-      R.setPoseFromMatrix(o.rig, pick.id, proxy.matrix.clone(), runtime.get(o).matrices, parts);
+    } else if (drag) {
+      const r = runtime.get(o), context = { matrices: r.matrices, start: drag.start, target: drag.target };
+      if (gizmo.mode === 'translate') R.poseBone(o.rig, pick.id, { ...context, move: proxy.position.clone().sub(drag.position) });
+      else if (gizmo.mode === 'rotate') R.poseBone(o.rig, pick.id, { ...context, desired: proxy.matrix.clone() });
+      else { uniformDrag(); proxy.updateMatrix(); R.setPoseFromMatrix(o.rig, pick.id, proxy.matrix.clone(), r.matrices, ['s']); }
     }
     dirty = true;
   });
@@ -576,11 +514,9 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     if (!o) return;
     if (e.value) {
       dragStart = R.clone(o.rig); scaleStart = proxy.scale.x;
-      const w = pick?.type === 'widget' ? widget() : null;
-      widgetDrag = w && sub === 'Pose' && o.rig.widgetPoseMode !== 'trs2' && w.bone
-        ? widgetMotionStart(o, w) : null;
+      dragInfo = dragContext(o);
     } else if (dragStart) {
-      const before = dragStart; dragStart = null; widgetDrag = null; dirty = false; refresh(o); record(o, before); ui();
+      const before = dragStart; dragStart = null; dragInfo = null; dirty = false; refresh(o); record(o, before); ui();
     }
   });
 
@@ -639,7 +575,8 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       return;
     }
     if (rig.imported && sub === 'Bones') sub = 'Pose';
-    for (const name of SUBMODES) if (!(rig.imported && name === 'Bones')) button(name, () => setSub(name), sub === name);
+    if (!rig.imported) button(sub === 'Bones' ? '✎ Edit bones · ON' : '✎ Edit bones · OFF', () => setSub(sub === 'Bones' ? 'Pose' : 'Bones'), sub === 'Bones');
+    for (const name of SUBMODES) if (name !== 'Bones') button(name, () => setSub(name), sub === name);
     const d = rig.display;
     button(d.draw === 'solid' ? 'View: Solid' : 'View: Wire', () => { d.draw = d.draw === 'solid' ? 'wire' : 'solid'; ui(); });
     toggle('X-ray', d, 'xray');
@@ -669,7 +606,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   }
 
   function bonesPage({ o, rig, b, title, note, button, slider }) {
-    note('Rest pose. Tap a joint ball to move one end, or tap a bone body to Move / Rotate / Scale the whole bone.');
+    note('Editing bone position, direction, length and weights: the mesh does not move. Switch Edit bones OFF to pose. Tap a joint ball to move one end, or tap a bone body to Move / Rotate / Scale the whole bone.');
     button(placing ? 'Finish placing' : 'Draw bones on mesh', () => startPlacing(), !!placing);
     if (placing) {
       note(placing.head ? 'Tap where the tip goes.' : 'Tap the mesh where the root goes.');
@@ -685,11 +622,9 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       });
       slider('Thickness', view, 'thickness', 0.3, 3, 0.1, () => { b.thickness = view.thickness; });
       title('Edit');
-      button('Extrude child', () => commit(r => {
-        const dir = new THREE.Vector3(...b.tail).sub(new THREE.Vector3(...b.head));
-        const made = R.addBone(r, { name: b.name, parent: b.id, head: b.tail, tail: dir.add(new THREE.Vector3(...b.tail)).toArray(), shape: b.shape });
-        boneId = made.id; pick = { type: 'tail', id: made.id };
-      }));
+      for (const [from, text] of [['tip', 'Extrude from tip'], ['base', 'Extrude from base']]) button(text, () => commit(r => {
+        boneId = R.extrudeBone(r, b.id, from).id; pick = { type: 'tail', id: boneId };
+      }), from === 'tip');
       button('Subdivide', () => commit(r => {
         const target = R.boneById(r, b.id), mid = target.head.map((v, i) => (v + target.tail[i]) / 2), end = target.tail;
         target.tail = mid;
@@ -701,47 +636,25 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     }
     button('New root bone', () => addSingle(o));
     title('Mesh binding');
-    note(rig.weights ? 'Mesh is bound. Re-bind after adding or moving bones.' : 'Not bound yet: posing will not move the mesh.');
-    button(rig.weights ? 'Re-bind (auto weights)' : 'Bind mesh (auto weights)', bind, !rig.weights);
+    note(rig.weights ? 'Assigned to the mesh.' : 'Not assigned yet: posing will not move the mesh.');
+    button(rig.weights ? 'Re-assign (auto weights)' : 'Assign to mesh (auto weights)', bind, !rig.weights);
     if (rig.weights) button('Unbind', () => commit(r => { r.weights = null; }));
-    if (o.mesh) button('Add mesh detail', () => detail(o));
+    const view = { detail: rig.detail ?? (meshesOf(o).meshes[0]?.node.userData.rigBase ? 2 : 0) };
+    button(rig.detail === undefined ? 'Bend detail: Auto' : 'Bend detail: ' + rig.detail + ' (tap for Auto)', () => commit(r => { delete r.detail; }), rig.detail === undefined);
+    slider('Bend detail (extra points for low-poly)', view, 'detail', 0, 4, 1, () => { rig.detail = view.detail; refresh(o); });
     button('Remove rig', () => { if (paint.on) setPaint(false); const before = R.clone(rig); release(o); delete o.rig; record(o, before); boneId = pick = null; ui(); keysChanged(); });
   }
 
-  let detailHook = null;
-  function detail(o) {
-    if (!detailHook) return;
-    if (o.mesh.f.length > 4000) return say('This mesh already has plenty of detail');
-    const r = runtime.get(o);
-    if (r?.meshes) S.restore(r.meshes);
-    detailHook(o);
-    refresh(o); ui();
-    say('Mesh subdivided so it can bend smoothly');
-  }
-
   function posePage({ o, rig, b, title, note, button, slider, choose }) {
-    rig.widgetLimitedMotion ??= true;
-    button('Transform', () => { poseSub = 'Transform'; ui(); }, poseSub === 'Transform');
-    button('Widget Pose', () => { poseSub = 'Widget Pose'; ui(); }, poseSub === 'Widget Pose');
-    if (poseSub === 'Widget Pose') {
-      title('Widget Pose');
-      button(rig.widgetLimitedMotion ? 'Limited Motion · ON' : 'Limited Motion · OFF',
-        () => commit(r => { r.widgetLimitedMotion = !r.widgetLimitedMotion; }), rig.widgetLimitedMotion);
-      note(rig.widgetLimitedMotion
-        ? 'ON: the widget travels on a fixed-radius arc around the bone tip. The widget face stays aimed at the bone tip while the bone follows the widget. This state can be keyed.'
-        : 'OFF: the widget uses the normal TRS1 movement with no fixed-distance orbit. This state can be keyed.');
-      return;
-    }
     if (rig.imported) button('Remove rig', () => { const before = R.clone(rig); release(o); delete o.rig; record(o, before); boneId = pick = null; ui(); keysChanged(); });
-    else if (!rig.weights) { note('Bind the mesh to make it follow the bones.'); button('Bind mesh (auto weights)', bind, true); }
-    if (o.mesh && o.mesh.v.length < 60) { note('This mesh has very few points, so it cannot bend smoothly.'); button('Add mesh detail', () => detail(o)); }
-    note('FK: tap a bone and use Rotate / Move. IK: tap the pink target and drag it. ◇+ keys the whole pose.');
+    else if (!rig.weights) { note('Bind the mesh to make it follow the bones.'); button('Assign to mesh (auto weights)', bind, true); }
+    note('Bones turn about their base: Rotate gives pitch, yaw and roll. Move swings a child bone, or drags the IK driver. ◇+ keys the whole pose.');
     button('Reset pose', () => commit(r => R.resetPose(r)));
     const mode = rig.widgetPoseMode === 'trs2' ? 'trs2' : 'trs1';
     title('Widget pose mode');
     button('TRS1 · Widget drives bone', () => commit(r => { r.widgetPoseMode = 'trs1'; rememberPoseTarget(o, defaultPoseTarget(o, b?.id || boneId)); }), mode === 'trs1');
     button('TRS2 · Existing bone TRS', () => commit(r => { r.widgetPoseMode = 'trs2'; if (r.poseTarget?.type === 'widget') rememberPoseTarget(o, { type: 'bone', id: b?.id || boneId }); }), mode === 'trs2');
-    note(mode === 'trs1' ? 'Move the assigned widget to turn its bone around the bone pivot. Rotate turns the bone; Scale changes only the widget. A widget below the pivot will not flip the bone downward.' : 'TRS2 keeps the existing direct bone Move / Rotate / Scale behaviour.');
+    note(mode === 'trs1' ? 'A widget is a rigid handle: moving or turning it swings its bone about the base.' : 'TRS2 keeps the existing direct bone Move / Rotate / Scale behaviour.');
     if (!b) return;
     title('Transform ' + b.name);
     const p = R.poseOf(rig, b.id);
@@ -751,24 +664,40 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
       now.t = [view.tx, view.ty, view.tz]; now.r = [view.rx, view.ry, view.rz].map(v => v * Math.PI / 180); now.s = R.uniform(view.s);
       refresh(o);
     };
-    for (const [key, text] of [['tx', 'Move X'], ['ty', 'Move Y'], ['tz', 'Move Z']]) slider(text, view, key, -10, 10, 0.02, write);
-    for (const [key, text] of [['rx', 'Rotate X'], ['ry', 'Rotate Y'], ['rz', 'Rotate Z']]) slider(text, view, key, -360, 360, 5, write);
+    if (!b.parent || rig.imported) for (const [key, text] of [['tx', 'Move X'], ['ty', 'Move Y'], ['tz', 'Move Z']]) slider(text, view, key, -10, 10, 0.02, write);
+    for (const [key, text] of [['rx', 'Pitch'], ['rz', 'Yaw'], ['ry', 'Roll']]) slider(text, view, key, -360, 360, 5, write);
     slider('Scale', view, 's', 0.05, 5, 0.05, write);
-    title('Inverse kinematics');
-    const ik = rig.ik.find(i => i.bone === b.id);
+    title('FK / IK');
+    const driven = R.driverIK(rig, b.id);
+    const ik = driven || R.ikOf(rig, b.id);
+    const kind = !driven && R.boneMode(rig, b.id);
+    const setMode = next => commit(r => {
+      const made = R.setBoneMode(r, b.id, next, resolver(o));
+      pick = made?.driver ? { type: 'bone', id: made.driver } : { type: 'bone', id: b.id };
+      if (made?.driver) boneId = made.driver;
+    });
+    if (driven) note(b.name + ' is an IK driver: Move it to bend the chain, roll it to twist the end bone.');
+    else { button('FK', () => setMode('fk'), kind === 'fk'); button('IK', () => setMode('ik'), kind === 'ik'); }
     if (!ik) {
-      note('Adds a target that pulls this bone and its parent.');
-      button('Add IK to ' + b.name, () => commit(r => { const made = R.addIK(r, b.id, 2); r.linked = true; pick = { type: 'target', id: made.id }; }));
+      title('IK with a chosen driver');
+      note('Root: the first bone that bends. Driver: a bone further down that pulls the chain.');
+      const all = rig.bones.map(x => [x.id, x.name]);
+      if (!R.boneById(rig, ikRoot)) ikRoot = b.id;
+      note('IK root');
+      choose(all, ikRoot, v => { ikRoot = v; ui(); });
+      const below = x => { for (let p = R.boneById(rig, x.parent); p; p = R.boneById(rig, p.parent)) if (p.id === ikRoot) return true; return false; };
+      const drivers = rig.bones.filter(x => R.boneById(rig, x.parent) && (x.parent === ikRoot || below(x)));
+      if (!drivers.length) return note('Extrude a bone below the IK root to use as driver, or press IK above.');
+      note('IK driver');
+      let chosen = drivers.some(x => x.id === b.id) ? b.id : drivers.at(-1).id;
+      choose(drivers.map(x => [x.id, x.name]), chosen, v => { chosen = v; });
+      button('Create IK', () => commit(r => { r.linked = true; boneId = R.addDriverIK(r, ikRoot, chosen).driver; pick = { type: 'bone', id: boneId }; }), true);
       return;
     }
-    button('IK', () => commit(r => { const x = r.ik.find(i => i.id === ik.id); R.snapIK(r, x, resolver(o)); x.influence = 1; r.linked = true; pick = { type: 'target', id: x.id }; }), ik.influence > 0);
-    button('FK', () => commit(r => { R.bakeToFK(r, resolver(o)); pick = { type: 'bone', id: b.id }; }), ik.influence === 0);
-    slider('IK influence', ik, 'influence', 0, 1, 0.05, () => refresh(o));
-    slider('Chain length', ik, 'chain', 1, 8, 1, () => refresh(o));
     button(ik.usePole ? 'Pole target: on' : 'Pole target: off', () => commit(r => { const x = r.ik.find(i => i.id === ik.id); x.usePole = !x.usePole; }), ik.usePole);
     note('Follow a scene object');
-    choose([['', 'None (drag the target)'], ...objects.filter(x => x !== o).map(x => [String(x.id), x.name])], ik.follow || '', v => commit(r => { r.ik.find(i => i.id === ik.id).follow = v || null; }));
-    button('Remove IK', () => commit(r => { r.ik = r.ik.filter(i => i.id !== ik.id); pick = null; }));
+    choose([['', 'None'], ...objects.filter(x => x !== o).map(x => [String(x.id), x.name])], ik.follow || '', v => commit(r => { r.ik.find(i => i.id === ik.id).follow = v || null; }));
+    button('Remove IK', () => commit(r => { R.bakeToFK(r, resolver(o)); r.ik = r.ik.filter(i => i.id !== ik.id); pick = null; }));
     if (!rig.linked) note('⚠ The constraint engine is unlinked, so IK is paused.');
   }
 
@@ -857,7 +786,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     });
   }
   function widgetPage({ o, rig, b, title, note, button, slider, choose }) {
-    note('A widget is the controller of a bone. Make one, place it with Move / Rotate / Scale, then assign it.');
+    note('Make a widget, place it with Move / Rotate / Scale, then assign it. Once assigned it moves the bone and is locked until Edit widget is on.');
     title('Generate rig widget');
     for (const [shape, name] of W.WIDGET_SHAPES) button(name, () => commit((r, object) => { newWidget(object, { shape }); }));
     button('✎ Draw custom widget', () => pad(null), true);
@@ -867,9 +796,11 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     choose([['', 'Choose a widget'], ...names], widget()?.id || '', v => { widgetId = v || null; const w = widget(); if (w?.bone) { boneId = w.bone; rememberPoseTarget(o, { type: 'widget', id: w.id }); } else pick = w ? { type: 'widget', id: w.id } : null; ui(); });
     const w = widget();
     if (!w) return note('Tap a widget in the viewport or choose one.');
-    if (b && w.bone !== b.id) button('Assign to ' + b.name, () => commit((r, object) => { const x = r.widgets.find(v => v.id === widgetId); W.assignWidget(r, x, b.id, matricesOf(object)); rememberPoseTarget(object, { type: 'widget', id: x.id }); }), true);
+    if (b && w.bone !== b.id) button('Assign to ' + b.name, () => commit((r, object) => { const x = r.widgets.find(v => v.id === widgetId); W.assignWidget(r, x, b.id, matricesOf(object)); editingWidget = null; rememberPoseTarget(object, { type: 'widget', id: x.id }); }), true);
     if (w.bone) button('Unassign', () => commit((r, object) => { const x = r.widgets.find(v => v.id === widgetId); W.assignWidget(r, x, null, matricesOf(object)); if (r.poseTarget?.type === 'widget' && r.poseTarget.id === x.id) rememberPoseTarget(object, { type: 'bone', id: boneId }); }));
-    note(w.bone ? 'Assigned to ' + R.boneById(rig, w.bone)?.name + '. Still editable.' : 'Not assigned. Choose a bone above, then Assign.');
+    note(w.bone ? 'Assigned to ' + R.boneById(rig, w.bone)?.name + '.' : 'Not assigned. Choose a bone above, then Assign.');
+    if (w.bone) button(locked(w) ? '✎ Edit widget · OFF' : '✎ Edit widget · ON', () => { editingWidget = locked(w) ? w.id : null; ui(); }, !locked(w));
+    if (locked(w)) return;
     button(placing ? 'Tap the mesh…' : 'Place by tapping mesh', () => { placing = placing ? null : { kind: 'widget' }; ui(); }, !!placing);
     title('Colour');
     for (const c of W.WIDGET_COLOURS) {
@@ -911,7 +842,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
   function drawCard() {
     if (!card) return;
     const o = active();
-    card.hidden = !o || !o.rig.bones.length || o.rig.imported || carPage;
+    card.hidden = !o || !o.rig.bones.length || o.rig.imported || carPage || (sub !== 'Bones' && !paint.on);
     if (card.hidden) return;
     card.replaceChildren();
     const row = () => { const d = document.createElement('div'); d.className = 'row'; card.append(d); return d; };
@@ -945,7 +876,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     if (paint.on && paint.owner !== active()) setPaint(false);
     const o = active();
     if (o && !R.boneById(o.rig, boneId)) { boneId = null; if (pick?.type !== 'widget') pick = null; }
-    if (state.tab !== 'Rigging') { placing = null; if (carPage) { carPage = false; drive?.close(); } }
+    if (state.tab !== 'Rigging') { placing = null; editingWidget = null; if (carPage) { carPage = false; drive?.close(); } }
     for (const x of objects) if (x.rig) refresh(x);
     drawCard();
     if (!o && gizmo.object) gizmo.detach();
@@ -969,6 +900,7 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
 
   return {
     page, sync, draw, tap, addKey, deleteKey, applyTime, release,
+    setDetailHook() {},   // bend detail is now built into rigging
     setGizmoMode(mode) {
       userMode = mode;
       // Rotate and Scale act on a whole bone, so a picked joint or IK handle gives way to its bone.
@@ -978,7 +910,6 @@ export function createRigMode({ camera, canvas, orbit, objects, state, history, 
     posing: (o, playing) => !!o.rig?.bones.length && ((state.tab === 'Rigging' && o === state.selected) || (playing && o.rig.keys.length > 0)),
     poseSignature: o => o.rig?.imported ? JSON.stringify([o.rig.pose, o.rig.ik.map(i => [i.target, i.influence])]) : '',
     dragging: () => gizmo.dragging || !!gizmo.axis || paint.active !== null,
-    setDetailHook(fn) { detailHook = fn; },
     keyTimes: () => active()?.rig.keys.map(k => k.t) || [],
     save: o => o.rig ? R.clone(o.rig) : undefined,
     load(o, data) {

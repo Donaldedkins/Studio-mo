@@ -10,7 +10,7 @@ export const clone = data => JSON.parse(JSON.stringify(data));
 
 export function createRig() {
   return {
-    version: 1, seq: 1, bones: [], pose: {}, poseTarget: null, widgetPoseMode: 'trs1', widgetLimitedMotion: true, ik: [], constraints: [], linked: true,
+    version: 1, seq: 1, bones: [], pose: {}, poseTarget: null, widgetPoseMode: 'trs1', ik: [], constraints: [], linked: true,
     weights: null, keys: [], widgets: [],
     display: { type: 'octahedral', draw: 'solid', xray: true, visible: true, widgets: true },
   };
@@ -46,7 +46,7 @@ export function removeBone(rig, id) {
   for (const b of rig.bones) if (b.parent === id) b.parent = bone.parent;
   rig.bones = rig.bones.filter(b => b.id !== id);
   delete rig.pose[id];
-  rig.ik = rig.ik.filter(i => i.bone !== id);
+  rig.ik = rig.ik.filter(i => i.bone !== id && i.driver !== id);
   rig.constraints = rig.constraints.filter(c => c.bone !== id && c.target !== id);
   if (rig.weights) for (const [key, w] of Object.entries(rig.weights)) { delete w[id]; normalize(w); rig.weights[key] = w; }
 }
@@ -110,7 +110,8 @@ export function solveRig(rig, resolveObject = () => null) {
       ? parent.clone().multiply(rest.get(bone.parent).clone().invert()).multiply(rest.get(id))
       : rest.get(id).clone();
     const p = rig.pose[id] || { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1], stretch: 1 };
-    let local = { location: [...p.t], rotation: [...p.r], scale: [...p.s] };
+    // A child bone is joined to its parent, so it only ever turns about its base.
+    let local = { location: bone.parent && !rig.imported ? [0, 0, 0] : [...p.t], rotation: [...p.r], scale: [...p.s] };
     const aims = [];
     for (const c of constraintsFor(id)) {
       let source = null;
@@ -127,9 +128,6 @@ export function solveRig(rig, resolveObject = () => null) {
       local = applyConstraintStack(local, [{ ...c, targetId: needsTarget ? c.target : null, order: 0 }], () => source);
     }
     local.scale = uniform(local.scale[0] === local.scale[1] ? local.scale[0] : Math.cbrt(Math.abs(local.scale[0] * local.scale[1] * local.scale[2])));
-    // Widget Limited Motion uses this dedicated axial channel to stretch the bone
-    // along its own length without widening or thickening the skinned object.
-    local.scale[1] *= Math.max(0.02, Number.isFinite(p.stretch) ? p.stretch : 1);
     channels.set(id, local);
     const matrix = base.multiply(new THREE.Matrix4().compose(
       V(local.location), new THREE.Quaternion().setFromEuler(new THREE.Euler().fromArray(local.rotation)), V(local.scale)));
@@ -180,30 +178,6 @@ export function tipOf(rig, id, matrices) {
   return new THREE.Vector3(0, boneLength(boneById(rig, id)), 0).applyMatrix4(matrices.get(id));
 }
 
-// Map a facing-widget drag around the bone's root/head pivot.
-// Sideways travel changes direction on an arc while preserving both widget radius
-// and bone length. Travel along the bone axis changes widget radius and bone length.
-// The widget's authored offset is preserved; it is not forced onto the bone tip.
-export function constrainWidgetBoneMotion(startPosition, candidate, head, axis, startRadius, startBoneLength = startRadius) {
-  const origin = V(head), forward = V(axis).normalize();
-  const start = V(startPosition), delta = V(candidate).sub(start);
-  const axial = delta.dot(forward);
-  const radius = Math.max(0.02, startRadius + axial);
-  const length = Math.max(0.02, startBoneLength + axial);
-  const lateral = delta.addScaledVector(forward, -axial);
-  let direction = start.sub(origin).add(lateral);
-  const forwardPart = direction.dot(forward);
-  if (forwardPart < 1e-5) direction.addScaledVector(forward, 1e-5 - forwardPart);
-  if (direction.lengthSq() < 1e-8) direction.copy(forward);
-  direction.normalize();
-  return {
-    position: origin.clone().addScaledVector(direction, radius).toArray(),
-    direction: direction.toArray(),
-    radius,
-    length,
-  };
-}
-
 // FABRIK on the joint positions, then the bones are swung onto the solved joints.
 function solveIK(rig, ik, matrices) {
   if (ik.enabled === false || !(ik.influence > 0)) return;
@@ -249,7 +223,123 @@ function solveIK(rig, ik, matrices) {
     const turn = aboutPoint(head, q);
     for (const id of descendants(rig, bone.id)) matrices.get(id)?.premultiply(turn);
   });
+  placeDriver(rig, ik, chain.at(-1), matrices);
 }
+
+// The driver sits outside the solve: it rides the end of the chain, keeps its own orientation,
+// and its roll twists the last solved bone.
+function placeDriver(rig, ik, end, matrices) {
+  const driver = ik.driver && boneById(rig, ik.driver);
+  if (!driver) return;
+  const own = new THREE.Quaternion().setFromEuler(new THREE.Euler().fromArray(rig.pose[driver.id]?.r || [0, 0, 0]));
+  const roll = 2 * Math.atan2(own.y, own.w) * ik.influence;
+  const m = matrices.get(end.id);
+  const twist = aboutPoint(new THREE.Vector3().setFromMatrixPosition(m),
+    new THREE.Quaternion().setFromAxisAngle(Y.clone().transformDirection(m), roll));
+  for (const id of descendants(rig, end.id)) matrices.get(id)?.premultiply(twist);
+  const old = matrices.get(driver.id), scale = new THREE.Vector3().setFromMatrixScale(old);
+  const desired = new THREE.Matrix4().compose(tipOf(rig, end.id, matrices), restQuaternion(driver).multiply(own), scale);
+  const delta = desired.multiply(old.clone().invert());
+  for (const id of descendants(rig, driver.id)) matrices.get(id)?.premultiply(delta);
+}
+const restQuaternion = bone => new THREE.Quaternion().setFromRotationMatrix(restMatrix(bone));
+
+// ---------- extrude, per-bone FK / IK, and posing ----------
+/** A new bone grown from this bone's tip or base. Repeats fan out so branches never hide each other. */
+export function extrudeBone(rig, id, from = 'tip') {
+  const bone = boneById(rig, id);
+  const head = from === 'tip' ? bone.tail : bone.head;
+  const parent = from === 'tip' ? bone.id : bone.parent || bone.id;
+  const length = boneLength(bone);
+  const along = V(bone.tail).sub(V(bone.head)).normalize();
+  let side = new THREE.Vector3(0, 0, 1).cross(along);
+  if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+  side.normalize();
+  const used = rig.bones.filter(b => V(b.head).distanceTo(V(head)) < 1e-4).map(b => V(b.tail).sub(V(b.head)).normalize());
+  const normal = along.clone().cross(side);
+  const options = [along];
+  for (const tilt of [Math.PI / 4, Math.PI / 2]) for (const s of [side, side.clone().negate(), normal, normal.clone().negate()]) {
+    options.push(along.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(s, Math.sin(tilt)));
+  }
+  const dir = options.find(d => used.every(u => u.angleTo(d) > 0.3)) || side;
+  return addBone(rig, { name: bone.name, parent, head, tail: dir.clone().multiplyScalar(length).add(V(head)).toArray(), shape: bone.shape });
+}
+
+export const ikOf = (rig, id) => rig.ik.find(i => ikChain(rig, i).some(b => b.id === id)) || null;
+export const driverIK = (rig, id) => rig.ik.find(i => i.driver === id) || null;
+export const boneMode = (rig, id) => (ikOf(rig, id)?.influence > 0 ? 'ik' : 'fk');
+
+/** IK from `rootId` down to a driver. Without a driver, one is added at the tip of `tipId`. */
+export function addDriverIK(rig, rootId, driverId, tipId) {
+  let driver = driverId && boneById(rig, driverId);
+  const end = driver ? boneById(rig, driver.parent) : boneById(rig, tipId);
+  const path = [];
+  for (let b = end; b; b = boneById(rig, b.parent)) { path.unshift(b); if (b.id === rootId) break; }
+  if (path[0]?.id !== rootId) throw new Error('The driver must be further down the chain than the IK root');
+  if (!driver) {
+    const along = V(end.tail).sub(V(end.head)).multiplyScalar(0.5);
+    driver = addBone(rig, { name: end.name.replace(/(\.\d+)?$/, '') + ' IK', parent: end.id, head: end.tail, tail: along.add(V(end.tail)).toArray() });
+  }
+  const ids = new Set(path.map(b => b.id));
+  rig.ik = rig.ik.filter(i => !ikChain(rig, i).some(b => ids.has(b.id)));
+  const ik = addIK(rig, end.id, path.length);
+  ik.driver = driver.id;
+  return ik;
+}
+
+/** The FK / IK switch of one bone. IK always runs unbroken up to the end of its chain. */
+export function setBoneMode(rig, id, mode, resolveObject) {
+  const ik = ikOf(rig, id);
+  if (mode === 'fk') {
+    if (!ik) return;
+    const chain = ikChain(rig, ik), at = chain.findIndex(b => b.id === id);
+    const { matrices } = solveRig(rig, resolveObject);
+    for (const b of chain) setPoseFromMatrix(rig, b.id, matrices.get(b.id), matrices, ['r']);
+    ik.chain = chain.length - 1 - at;
+    if (!ik.chain) rig.ik = rig.ik.filter(i => i !== ik);
+    return;
+  }
+  rig.linked = true;
+  if (ik) { if (!(ik.influence > 0)) { snapIK(rig, ik, resolveObject); ik.influence = 1; } return ik; }
+  if (driverIK(rig, id)) throw new Error('This bone is an IK driver');
+  for (const other of rig.ik) {
+    let steps = 0;
+    for (let b = ikChain(rig, other)[0]; b; b = boneById(rig, b.parent), steps++) if (b.id === id) {
+      other.chain += steps; snapIK(rig, other, resolveObject); other.influence = 1; return other;
+    }
+  }
+  let leaf = boneById(rig, id);
+  for (let next; (next = rig.bones.filter(b => b.parent === leaf.id)).length === 1 && !driverIK(rig, next[0].id);) leaf = next[0];
+  return addDriverIK(rig, id, null, leaf.id);
+}
+
+/**
+ * Pose a bone so it ends up as `desired` (rig space). `move` is how far it was dragged.
+ * Joints never break: a child bone turns about its base, an IK bone or driver moves the IK target.
+ */
+export function poseBone(rig, id, { matrices, start, move, desired, target }) {
+  const bone = boneById(rig, id), driver = driverIK(rig, id), ik = driver || ikOf(rig, id);
+  if (move && ik && ik.influence > 0) { ik.target = V(target?.[ik.id] || ik.target).add(move).toArray(); return; }
+  if (driver && driver.influence > 0) {
+    const q = new THREE.Quaternion(); desired.decompose(new THREE.Vector3(), q, new THREE.Vector3());
+    poseOf(rig, id).r = new THREE.Euler().setFromQuaternion(restQuaternion(bone).invert().multiply(q)).toArray().slice(0, 3);
+    return;
+  }
+  if (!move) return setPoseFromMatrix(rig, id, desired, matrices, ['r']);
+  if (!bone.parent || rig.imported) return setPoseFromMatrix(rig, id, start.clone().setPosition(new THREE.Vector3().setFromMatrixPosition(start).add(move)), matrices, ['t']);
+  const head = new THREE.Vector3().setFromMatrixPosition(start);
+  const arm = new THREE.Vector3(0, boneLength(bone), 0).applyMatrix4(start).sub(head);
+  swingBone(rig, id, matrices, start, arm, arm.clone().add(move));
+}
+
+/** Turn a bone about its base by whatever rotation carries the arm `from` onto `to`. */
+export function swingBone(rig, id, matrices, start, from, to) {
+  if (from.lengthSq() < 1e-8 || to.lengthSq() < 1e-8) return;
+  const head = new THREE.Vector3().setFromMatrixPosition(start);
+  const q = new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize());
+  poseBone(rig, id, { matrices, start, desired: aboutPoint(head, q).multiply(start) });
+}
+export function turnAbout(start, q) { return aboutPoint(new THREE.Vector3().setFromMatrixPosition(start), q).multiply(start); }
 
 export function addIK(rig, boneId, chain = 2) {
   if (!boneById(rig, boneId)) throw new Error('Select a bone first');
@@ -311,7 +401,7 @@ export function resetPose(rig) {
 }
 
 // ---------- keyframes ----------
-const snapshot = rig => clone({ pose: rig.pose, widgetLimitedMotion: rig.widgetLimitedMotion !== false, ik: rig.ik.map(i => ({ id: i.id, target: i.target, pole: i.pole, influence: i.influence })) });
+const snapshot = rig => clone({ pose: rig.pose, ik: rig.ik.map(i => ({ id: i.id, target: i.target, pole: i.pole, influence: i.influence })) });
 export function setPoseKey(rig, t) {
   rig.keys = rig.keys.filter(k => Math.abs(k.t - t) > 1e-4);
   rig.keys.push({ t, ...snapshot(rig) });
@@ -332,8 +422,6 @@ export function applyKeys(rig, t) {
     const q = quat(pa.r).slerp(quat(pb.r), u);
     rig.pose[bone.id] = { t: mix(pa.t, pb.t), r: new THREE.Euler().setFromQuaternion(q).toArray().slice(0, 3), s: mix(pa.s, pb.s) };
   }
-  const stateKey = u >= 1 ? b : a;
-  if (typeof stateKey.widgetLimitedMotion === 'boolean') rig.widgetLimitedMotion = stateKey.widgetLimitedMotion;
   for (const ik of rig.ik) {
     const ia = a.ik.find(i => i.id === ik.id), ib = b.ik.find(i => i.id === ik.id) || ia;
     if (!ia) continue;

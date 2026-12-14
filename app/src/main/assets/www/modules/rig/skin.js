@@ -3,6 +3,52 @@
 import * as THREE from '../../lib/three.module.js';
 import { autoWeights, pointKey, restMatrix } from './core.js';
 
+// Low-poly meshes get extra points while rigged, so they paint and bend like dense ones.
+// The shape is unchanged: each triangle is split in four, and the original geometry comes back on release.
+export function detailLevel(rig, triangles) {
+  let level = rig.detail ?? 0;
+  if (rig.detail === undefined) while (triangles * 4 ** level < 1500 && level < 4) level++;
+  while (level > 0 && triangles * 4 ** level > 24000) level--;
+  return level;
+}
+export function densify(geometry, level) {
+  if (!level) return geometry;
+  let flat = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+  for (let l = 0; l < level; l++) {
+    const next = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(flat.attributes)) {
+      const n = a.itemSize, out = [];
+      for (let t = 0; t + 2 < a.count; t += 3) {
+        const v = [0, 1, 2].map(k => Array.from({ length: n }, (_, c) => a.getComponent(t + k, c)));
+        const mid = (p, q) => p.map((x, c) => (x + q[c]) / 2);
+        const ab = mid(v[0], v[1]), bc = mid(v[1], v[2]), ca = mid(v[2], v[0]);
+        for (const p of [v[0], ab, ca, ab, v[1], bc, ca, bc, v[2], ab, bc, ca]) out.push(...p);
+      }
+      next.setAttribute(name, new THREE.Float32BufferAttribute(out, n));
+    }
+    for (const g of flat.groups) next.addGroup(g.start * 4, g.count * 4, g.materialIndex);
+    flat = next;
+  }
+  return flat;
+}
+export function thicken(root, rig) {
+  root.traverse(node => {
+    if (!node.isMesh || node.isSkinnedMesh || node.userData?.helper || !node.geometry.attributes.position) return;
+    const g = node.geometry, level = detailLevel(rig, (g.index?.count || g.attributes.position.count) / 3);
+    if (!level) return;
+    node.geometry = densify(g, level);
+    node.userData.rigBase = { base: g, dense: node.geometry };
+  });
+}
+export function thin(root) {
+  root.traverse(node => {
+    const kept = node.userData?.rigBase;
+    if (!kept) return;
+    if (node.geometry === kept.dense) { node.geometry = kept.base; kept.dense.dispose(); }
+    delete node.userData.rigBase;
+  });
+}
+
 // Rest copy of every plain mesh under `root`, with points expressed in root space.
 export function bindMeshes(root) {
   root.updateMatrixWorld(true);

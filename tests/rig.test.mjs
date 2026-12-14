@@ -25,57 +25,10 @@ test('new rigs default to TRS1 and persist an explicit widget pose target', () =
   assert.deepEqual(saved.poseTarget, { type: 'widget', id: 'w1' });
 });
 
-test('limited widget motion defaults on and its ON/OFF state is keyframed', () => {
-  const { rig, a } = chain();
-  assert.equal(rig.widgetLimitedMotion, true);
-  R.setPoseKey(rig, 0);
-  rig.widgetLimitedMotion = false;
-  R.setPoseKey(rig, 10);
-  R.applyKeys(rig, 5);
-  assert.equal(rig.widgetLimitedMotion, true);
-  R.applyKeys(rig, 10);
-  assert.equal(rig.widgetLimitedMotion, false);
-  rig.widgetLimitedMotion = true;
-  const cloned = R.clone(rig);
-  assert.equal(cloned.widgetLimitedMotion, true);
-});
-
-test('facing widget preserves its authored offset and swings around the bone root', () => {
-  const start = [0.6, 0.8, 0], head = [0, 0, 0], axis = [0, 1, 0];
-  const side = R.constrainWidgetBoneMotion(start, [0.8, 0.8, 0], head, axis, 1, 1);
-  assert.ok(Math.abs(side.radius - 1) < 1e-10);
-  assert.ok(Math.abs(Math.hypot(...side.position) - 1) < 1e-10);
-  assert.ok(side.position[0] > start[0]);
-  assert.ok(side.position[1] > 0);
-  assert.ok(Math.abs(side.length - 1) < 1e-10);
-
-  const axial = R.constrainWidgetBoneMotion(start, [0.6, 1.1, 0], head, axis, 1, 1);
-  assert.ok(Math.abs(axial.radius - 1.3) < 1e-10);
-  assert.ok(Math.abs(axial.length - 1.3) < 1e-10);
-  assert.ok(Math.abs(Math.hypot(...axial.position) - 1.3) < 1e-10);
-
-  const lower = R.constrainWidgetBoneMotion(start, [0.6, -1, 0], head, axis, 1, 1);
-  assert.ok(lower.direction[1] >= 0);
-});
-
 test('widget assignment distinguishes an enclosing controller from an offset facing controller', () => {
   assert.equal(W.classifyWidgetControlMode([0, 1, 0], [0, 0, 0], [0, 2, 0]), 'surround');
   assert.equal(W.classifyWidgetControlMode([0.5, 1, 0], [0, 0, 0], [0, 2, 0]), 'facing');
   assert.equal(W.classifyWidgetControlMode([0, 2.2, 0], [0, 0, 0], [0, 2, 0]), 'facing');
-});
-
-test('limited widget axial stretch deforms only along the bone length axis', () => {
-  const { rig, a } = chain();
-  R.poseOf(rig, a.id).stretch = 1.5;
-  const matrix = R.solveRig(rig).matrices.get(a.id);
-  const head = new THREE.Vector3().setFromMatrixPosition(matrix);
-  const x = new THREE.Vector3(1, 0, 0).applyMatrix4(matrix).sub(head);
-  const y = new THREE.Vector3(0, 1, 0).applyMatrix4(matrix).sub(head);
-  const tip = R.tipOf(rig, a.id, R.solveRig(rig).matrices);
-  assert.ok(Math.abs(tip.distanceTo(head) - 1.5) < 1e-6);
-  assert.ok(Math.abs(x.length() - 1) < 1e-6);
-  assert.ok(Math.abs(y.length() - 1.5) < 1e-6);
-  assert.equal(rig.pose[a.id].stretch, 1.5);
 });
 
 test('FK rotation carries child bones', () => {
@@ -186,4 +139,63 @@ test('drawn strokes are tidied, mirrored and turned into 3D paths', () => {
   assert.equal(paths[0].at(-1)[0], -paths[1].at(-1)[0]);
   assert.equal(paths[0][0][1], 0);
   for (const [shape] of W.WIDGET_SHAPES) assert.ok(W.widgetPaths({ shape }).length);
+});
+
+const head = (rig, id) => new THREE.Vector3().setFromMatrixPosition(R.solveRig(rig).matrices.get(id));
+
+test('extruding branches from tip or base without hiding earlier bones', () => {
+  const { rig, a, b } = chain();
+  const c = R.extrudeBone(rig, a.id, 'tip'), d = R.extrudeBone(rig, b.id, 'base');
+  assert.equal(c.parent, a.id);
+  assert.notDeepEqual(c.tail, b.tail);
+  assert.equal(d.parent, a.id);
+  assert.deepEqual(d.head, b.head);
+});
+
+test('dragging a child bone swings it about its base and never breaks the joint', () => {
+  const { rig, b } = chain();
+  const { matrices } = R.solveRig(rig);
+  R.poseBone(rig, b.id, { matrices, start: matrices.get(b.id).clone(), move: new THREE.Vector3(1, -1, 0) });
+  close(head(rig, b.id), new THREE.Vector3(0, 1, 0));
+  close(tip(rig, b.id), new THREE.Vector3(1, 1, 0));
+});
+
+test('per-bone FK / IK: the first bone stays FK while the last three use IK', () => {
+  const { rig, a, b } = chain();
+  const c = R.extrudeBone(rig, b.id), d = R.extrudeBone(rig, c.id);
+  const ik = R.setBoneMode(rig, b.id, 'ik');
+  assert.deepEqual(['fk', 'ik', 'ik', 'ik'], [a, b, c, d].map(x => R.boneMode(rig, x.id)));
+  ik.target = [1, 3, 0];
+  close(tip(rig, d.id), new THREE.Vector3(1, 3, 0), 0.02);
+  close(head(rig, ik.driver), tip(rig, d.id));
+  close(head(rig, b.id), new THREE.Vector3(0, 1, 0));
+  const before = tip(rig, d.id);
+  R.setBoneMode(rig, b.id, 'fk');
+  assert.deepEqual(['fk', 'fk', 'ik', 'ik'], [a, b, c, d].map(x => R.boneMode(rig, x.id)));
+  close(tip(rig, d.id), before, 0.05);
+});
+
+test('a chosen driver stays outside the solve', () => {
+  const { rig, a, b } = chain();
+  const driver = R.extrudeBone(rig, b.id);
+  const ik = R.addDriverIK(rig, a.id, driver.id);
+  assert.equal(ik.chain, 2);
+  ik.target = [5, 0, 0];
+  close(head(rig, driver.id), tip(rig, b.id));
+});
+
+test('a rigid widget arm swings the bone and keeps its distance', () => {
+  const { rig, a } = chain();
+  const { matrices } = R.solveRig(rig);
+  R.swingBone(rig, a.id, matrices, matrices.get(a.id).clone(), new THREE.Vector3(1, 1, 0), new THREE.Vector3(-1, 1, 0));
+  close(tip(rig, a.id), new THREE.Vector3(-1, 0, 0));
+});
+
+test('low-poly meshes gain points without changing shape', () => {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const level = S.detailLevel({}, 12);
+  const dense = S.densify(box, level);
+  assert.equal(dense.attributes.position.count, 36 * 4 ** level);
+  dense.computeBoundingBox();
+  close(dense.boundingBox.max, new THREE.Vector3(0.5, 0.5, 0.5));
 });

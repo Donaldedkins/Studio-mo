@@ -41,6 +41,8 @@ import { createFreeDrag } from './modules/free-drag.js';
 import { createGraphEditor } from './modules/anim/graph-editor.js';
 import { attachKeyDrag, moveKeysAt, dimmed } from './modules/anim/keydrag.js';
 import { createTimelinesSheet, listTimelines } from './modules/anim/timelines.js';
+import { createDofPost, wantsDof, bokehAperture } from './modules/dof-post.js';
+import { LAMP_TYPES, COLORS, createLamp, rebuildLamp, packLamp } from './modules/lamps.js';
 import { createPathEditor } from './modules/path-edit.js';
 import { createMotionPathAdapter } from './modules/anim/motion-path-edit.js';
 import { isMaterialChannel, readMaterial, writeMaterial } from './modules/anim/material.js';
@@ -124,6 +126,35 @@ function syncCameraObject(){
   o.root.updateMatrixWorld(true);
  }
 }
+function markDof(){ if(activeViewportCameraId!==null){viewDof.dirty=true;dofPreviewClear();} dofButton(); }
+function dofButton(){
+  let b=document.getElementById('dofUpdate');
+  const o=cameraObjects().find(x=>x.id===activeViewportCameraId),show=!!o&&(viewDof.dirty||(renderEngineState.selected==='filament'&&!!o.cameraSettings?.dof));
+  if(!b){b=document.createElement('button');b.id='dofUpdate';b.style.cssText='position:fixed;right:58px;bottom:150px;z-index:14;padding:8px 12px;font-size:12px;background:#b4f06a;color:#16210a;border-radius:16px;font-weight:700';b.onclick=dofUpdate;document.body.append(b);}
+  b.hidden=!show;b.textContent=renderEngineState.selected==='filament'?'Update render (blur preview)':'Update render';
+}
+function dofUpdate(){
+  const o=cameraObjects().find(x=>x.id===activeViewportCameraId);if(!o)return;
+  viewDof.applied=dofSnapshot(o.cameraSettings||cameraDefaults);viewDof.dirty=false;
+  if(renderEngineState.selected==='filament')dofPreviewFilament(o); else say(viewDof.applied.dof?'Depth of field updated':'Depth of field is off');
+  dofButton();
+}
+let dofPreviewEl=null;
+function dofPreviewClear(){dofPreviewEl?.remove();dofPreviewEl=null;}
+async function dofPreviewFilament(o){
+  const s=o.cameraSettings||cameraDefaults;
+  if(!s.dof){dofPreviewClear();return say('Depth of field is off for this camera');}
+  if(busy)return;busy=true;const gh=gizmoHelper.visible;gizmoHelper.visible=false;
+  try{
+    const aspect=s.aspect||16/9,w=640,h=Math.max(2,Math.round(w/aspect));
+    const canvas=await captureFilamentCanvas(w,h);
+    dofPreviewClear();dofPreviewEl=canvas;
+    canvas.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);max-width:70vw;max-height:60vh;z-index:12;border:2px solid #b4f06a;border-radius:6px;background:#000';
+    canvas.title='Blur preview. Tap to close';canvas.onclick=dofPreviewClear;document.body.append(canvas);
+    say('Blur preview ready. Tap it to close.');
+  }catch(e){say('Blur preview failed: '+e.message);}
+  finally{gizmoHelper.visible=gh;busy=false;syncFilamentCamera();}
+}
 function cameraView(o){
  if(!o||o.kind!=='camera')return say('Select a camera first');
  if(activeViewportCameraId!==null)syncCameraObject();
@@ -132,11 +163,11 @@ function cameraView(o){
  camera.position.copy(pos);camera.quaternion.copy(quat);
  const settings=o.cameraSettings||cameraDefaults;camera.fov=2*Math.atan(36/(2*(settings.focal||35)))*180/Math.PI;camera.updateProjectionMatrix();
  orbit.target.copy(pos).add(new THREE.Vector3(0,0,-1).applyQuaternion(quat).multiplyScalar(5));
- activeViewportCameraId=o.id;orbit.update();ui();say('Viewing '+o.name);
+ activeViewportCameraId=o.id;viewDof.applied=dofSnapshot(settings);viewDof.dirty=false;dofPreviewClear();orbit.update();ui();say('Viewing '+o.name);
 }
 function exitCameraView(){
  if(activeViewportCameraId===null)return say('Already in free viewport view');
- syncCameraObject();activeViewportCameraId=null;
+ syncCameraObject();activeViewportCameraId=null;viewDof.applied=null;viewDof.dirty=false;dofPreviewClear();
  if(cameraBookmark){camera.position.copy(cameraBookmark.position);camera.quaternion.copy(cameraBookmark.quaternion);orbit.target.copy(cameraBookmark.target);camera.fov=cameraBookmark.fov??40;camera.aspect=cameraBookmark.aspect??camera.aspect;camera.updateProjectionMatrix();cameraBookmark=null;}
  orbit.update();ui();say('Returned to free viewport');
 }
@@ -144,6 +175,29 @@ function createCamera(name='Camera'){
  const root=makeCameraGizmo(cameraDefaults.aspect);root.position.copy(camera.position);root.quaternion.copy(camera.quaternion);
  const o=add(root,'camera',name);o.cameraSettings={...cameraDefaults};o.renderCamera=new THREE.PerspectiveCamera(40,1,.05,200);
  if(renderCameraId===null)renderCameraId=o.id;select(o);ui();return o;
+}
+function createLamp_(type,saved){
+  const made=createLamp(type,saved||{});made.root.position.copy(saved?.position?new THREE.Vector3(...saved.position):camera.position.clone().add(new THREE.Vector3(0,2.5,0)).setY(type==='sun'?6:3));
+  if(!saved?.position){made.root.position.x=orbit.target.x;made.root.position.z=orbit.target.z;if(type!=='point')made.root.lookAt(orbit.target.x,0,orbit.target.z);}
+  if(saved?.quaternion)made.root.quaternion.fromArray(saved.quaternion);
+  const o=add(made.root,'lamp',made.root.name);o.lamp=made.lamp;select(o);ui();
+  if(renderEngineState.selected==='filament')say('Added '+o.name+'. Scene lights show in the Anora Original viewport and renders; Filament uses its own sun.');
+  return o;
+}
+function lampPanel(o){
+  title('Light');const l=o.lamp,redo=()=>{rebuildLamp(o.root,l);o.root.traverse(c=>ownerOf.set(c,o));};
+  slider('Intensity',l,'intensity',0,l.type==='sun'?20:400,l.type==='sun'?.1:1,redo);
+  if(l.type!=='sun')slider('Reach (0 = unlimited)',l,'distance',0,100,1,redo);
+  if(l.type==='spot')slider('Cone angle',l,'angle',5,80,1,redo);
+  note('Colour');panel.append(choose(COLORS.map(c=>[String(c[1]),c[0]]),String(l.color),v=>{l.color=Number(v);redo();ui();}));
+}
+function showLightModal(){
+  document.getElementById('lightModal')?.remove();
+  const wrap=document.createElement('div');wrap.id='lightModal';wrap.style.cssText='position:fixed;inset:0;z-index:30;background:#0008;display:flex;align-items:center;justify-content:center';
+  const card=document.createElement('div');card.style.cssText='background:#202833;border:1px solid #b4f06a;border-radius:14px;padding:14px;width:min(320px,86vw);display:flex;flex-direction:column;gap:8px';
+  const h=document.createElement('div');h.textContent='Add light';h.style.cssText='color:#b4f06a;font-weight:700';card.append(h);
+  for(const [type,label,hint] of LAMP_TYPES){const b=document.createElement('button');b.style.cssText='text-align:left;padding:10px';b.innerHTML='<b>'+label+'</b><br><small style="color:#8290a2">'+hint+'</small>';b.onclick=()=>{wrap.remove();createLamp_(type);};card.append(b);}
+  const x=document.createElement('button');x.textContent='Cancel';x.onclick=()=>wrap.remove();card.append(x);wrap.onclick=e=>{if(e.target===wrap)wrap.remove();};wrap.append(card);document.body.append(wrap);
 }
 function setRenderCamera(id){const o=cameraObjects().find(x=>x.id===Number(id));if(!o)return say('Choose a camera');renderCameraId=o.id;say('Render camera: '+o.name);ui();}
 function prepareRenderCamera(width,height){
@@ -158,7 +212,11 @@ function renderFinalFrame(width,height){
  applySettings();
  const {camera:renderCam}=prepareRenderCamera(width,height),hidden=[];
  for(const o of cameraObjects()){hidden.push([o.root,o.root.visible]);o.root.visible=false;}
- try{renderer.render(scene,renderCam);}finally{hidden.forEach(([root,visible])=>root.visible=visible);}
+ try{
+  const {settings}=prepareRenderCamera(width,height);
+  if(wantsDof(settings))dofPost.renderScene({camera:renderCam,width,height,settings:{...settings,focal:settings.focal||35}});
+  else renderer.render(scene,renderCam);
+ }finally{hidden.forEach(([root,visible])=>root.visible=visible);}
 }
 
 const sun = new THREE.DirectionalLight(0xffffff, 2);
@@ -1111,6 +1169,11 @@ $('graph').addEventListener('pointercancel', endGraphDrag);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bokeh = new BokehPass(scene, camera, { focus: 5, aperture: 0.002, maxblur: 0.012 });
+const dofPost = createDofPost(renderer, scene);
+// Camera-view blur is staged: edits show only after Update render, so dragging sliders stays smooth.
+const viewDof = { applied: null, dirty: false };
+const dofSnapshot = s => ({ dof: !!s.dof, focus: s.focus, aperture: s.aperture || 2.8, focal: s.focal || 35 });
+const liveDof = () => activeViewportCameraId !== null ? !!viewDof.applied?.dof : cam.dof;
 composer.addPass(bokeh);
 composer.addPass(new OutputPass());
 
@@ -1119,8 +1182,9 @@ function applySettings() {
   camera.setFocalLength(cam.focal);
   // Exposure triangle, relative to ISO 100, 1/60 s, f/2.8.
   renderer.toneMappingExposure = (cam.iso / 100) * (60 / cam.shutter) * (2.8 / cam.f) ** 2;
-  bokeh.uniforms.focus.value = cam.focus;
-  bokeh.uniforms.aperture.value = 0.006 / (cam.f * cam.f) * (cam.focal / 35) * 3;
+  const vd = activeViewportCameraId !== null ? viewDof.applied : null;
+  bokeh.uniforms.focus.value = vd ? vd.focus : cam.focus;
+  bokeh.uniforms.aperture.value = vd ? bokehAperture(vd.aperture, vd.focal) : bokehAperture(cam.f, cam.focal);
   bokeh.uniforms.maxblur.value = 0.015;
   const a = deg(light.az), e = deg(light.el);
   sun.position.set(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)).multiplyScalar(12);
@@ -1144,7 +1208,7 @@ function renderFrame() {
   }
   syncCameraObject();
   applySettings();
-  if (cam.dof) composer.render(); else renderer.render(scene, camera);
+  if (liveDof() && renderEngineState.selected !== 'filament') composer.render(); else renderer.render(scene, camera);
   if (!busy) { rigMode.draw(renderer); driveMode.draw(renderer); motionEditor.draw(renderer); }
 }
 function filamentViewportBounds() {
@@ -1177,7 +1241,7 @@ const preview = createFilamentPreview({
 let liveRootSet = new Set();   // every object root, refreshed by liveEntries(), so signatures skip child assets cheaply
 const liveEntries = () => {
   const list = [{ id: 'ground', name: 'Ground', root: ground, visible: ground.visible !== false, obj: null }];
-  for (const o of objects) if (o.kind !== 'camera' && o.root) list.push({ id: String(o.id), name: o.name, root: o.root, visible: shown(o.root) && !objectActions.hides(o) && (busy || !preview.hides(o)), obj: o });
+  for (const o of objects) if (o.kind !== 'camera' && o.kind !== 'lamp' && o.root) list.push({ id: String(o.id), name: o.name, root: o.root, visible: shown(o.root) && !objectActions.hides(o) && (busy || !preview.hides(o)), obj: o });
   liveRootSet = new Set(list.map(e => e.root));
   return list;
 };
@@ -1407,7 +1471,11 @@ async function captureFilamentCanvas(width,height) {
   const context=output.getContext('2d');
   context.drawImage(source,0,0,width,height);
   syncFilamentCamera();
-  return output;
+  const prepared=prepareRenderCamera(width,height);
+  if(!wantsDof(prepared.settings))return output;
+  const hidden=cameraObjects().map(o=>[o.root,o.root.visible]);hidden.forEach(([r])=>r.visible=false);
+  try{return dofPost.blurImage({canvas:output,camera:prepared.camera,width,height,settings:{...prepared.settings,focal:prepared.settings.focal||35}});}
+  finally{hidden.forEach(([r,v])=>r.visible=v);}
 }
 function canvasRgbaBottomUp(canvas) {
   const {width,height}=canvas;
@@ -1726,18 +1794,22 @@ function choose(options, current, fn) {
 
 let booleanTarget = 0;
 const basePages = {
-  Scene() {
+  Scene(opts = {}) {
+    if (!opts.noAdd) {
     title('Add');
     for (const t of ['Cube', 'Sphere', 'Cylinder', 'Cone', 'Torus', 'Prism', 'Plane']) button(t, () => primitive(t));
+    button('＋ Light…', showLightModal);
     button('3D file…', () => pickFiles(true, importModel, MODEL_TYPES));
     button('Image plane…', () => pickFiles(false, importImage, ['png','jpg','jpeg','webp','bmp','gif']));
     button('Video plane…', () => pickFiles(false, importVideo, ['mp4','webm','mkv','mov','3gp']));button('＋ Camera',()=>createCamera('Camera'));
     note('For .gltf or .obj, select the model together with its .bin, .mtl and textures.');
+    }
     title('Objects');
     for (const o of objects) button(o.name + (o.root.visible ? '' : ' (hidden)'), () => select(o), o === state.selected);
     const o = state.selected;
     if (!o) return;
     title('Selected');
+    if (o.kind === 'lamp') lampPanel(o);
     button('Show / hide', () => {
       o.root.visible = !o.root.visible;
       if (o.root.visible) gizmo.attach(o.root); else gizmo.detach();
@@ -1859,9 +1931,10 @@ const basePages = {
     const s=o.cameraSettings||(o.cameraSettings={...cameraDefaults});
     title('Image frame');
     panel.append(choose([['1.7777778','16:9 Landscape'],['1.3333333','4:3'],['1','1:1 Square'],['0.5625','9:16 Portrait']],String(s.aspect||16/9),v=>{s.aspect=Number(v);rebuildCameraGizmo(o);ui();}));
-    title('Lens');slider('Focal length (mm)',s,'focal',14,200,1);
-    title('Exposure');slider('ISO',s,'iso',50,1600,50);slider('Shutter (1/x s)',s,'shutter',15,500,5);slider('Aperture f/',s,'aperture',1.4,16,.1);
-    title('Depth of field');toggle('Depth of field',s,'dof');slider('Focus distance',s,'focus',.5,20,.1);
+    title('Lens');slider('Focal length (mm)',s,'focal',14,200,1,markDof);
+    title('Exposure');slider('ISO',s,'iso',50,1600,50);slider('Shutter (1/x s)',s,'shutter',15,500,5);slider('Aperture f/',s,'aperture',1.4,16,.1,markDof);
+    title('Depth of field');toggle('Depth of field',s,'dof',markDof);slider('Focus distance',s,'focus',.5,20,.1,markDof);
+    if(activeViewportCameraId!==null)note('In camera view the blur updates when you press Update render (bottom right of the view).');
     note('Camera gizmos are viewport-only guides and are hidden from final renders.');
   },
   Animate() {
@@ -1998,7 +2071,7 @@ const pages = {
     button('Render still image (1080p)',()=>exportImage(false));button('Shadow catcher PNG',()=>exportImage(true));button('PNG sequence (ZIP)',exportSequence);
     title('Lighting');note('Use Material mode for environment lighting controls.');
   },
-  'Lighting': function() { basePages.Scene(); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
+  'Lighting': function() { basePages.Scene({ noAdd: true }); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
 };
 $('renderEngineLabel').textContent = renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original';
 $('renderEngineClose').addEventListener('click', () => $('renderEnginePad').hidden = true);
@@ -2034,6 +2107,9 @@ function renderScenePanel(){
 }
 $('sceneAddCube').onclick=()=>primitive('Cube');
 $('sceneAddSphere').onclick=()=>primitive('Sphere');
+for(const b of document.querySelectorAll('#scenePanel [data-add]'))b.onclick=()=>primitive(b.dataset.add);
+$('sceneAddCamera').onclick=()=>createCamera('Camera');
+$('sceneAddLight').onclick=showLightModal;
 $('sceneImport').onclick=()=>pickFiles(true,importModel,MODEL_TYPES);
 $('sceneAddGroup').onclick=()=>sceneObjects.group(state.selected&&state.selected.kind!=='camera'?[state.selected]:[]);
 let timelineExpanded = false;
@@ -2079,6 +2155,7 @@ function ui() {
   if (rigMode.sync()) gizmo.detach();
   else if (!gizmo.object && state.selected?.root.visible && !editor.o) gizmo.attach(state.selected.root);
   renderScenePanel();
+  dofButton();
   panel.scrollTop = scroll;
   document.body.classList.toggle('nopanel', panel.hidden);
   for (const b of $('tsr').children) b.className = b.dataset.mode === gizmo.mode ? 'on' : '';
@@ -2119,7 +2196,7 @@ function projectSnapshot() {
   const data={
     format:'anora-project', version:5, animation:snapshotTracks(), name:state.projectName, savedAt:new Date().toISOString(),
     settings:{ground:{...groundSettings,visible:ground.visible},light:{...light},camera:{...cam},environment:{...env},time:{t:time.t,fps:time.fps,frames:time.frames},renderCameraId},
-    objects:objects.filter(o=>o.kind!=='media').map(o=>o.kind==='model'||o.kind==='group'?({...sceneObjects.pack(o,library),drive:driveMode.save(o)}):o.kind==='camera'?({
+    objects:objects.filter(o=>o.kind!=='media').map(o=>o.kind==='model'||o.kind==='group'?({...sceneObjects.pack(o,library),drive:driveMode.save(o)}):o.kind==='lamp'?({...sceneObjects.common(o),kind:'lamp',id:o.id,name:o.name,lamp:packLamp(o),position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray()}):o.kind==='camera'?({
       ...sceneObjects.common(o),kind:'camera',id:o.id,name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
     }):({
       ...sceneObjects.common(o),kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),drive:driveMode.save(o),
@@ -2156,6 +2233,7 @@ function restoreProject(data) {
   const idMap = new Map();
   for (const item of data.objects) {
     if(item.kind==='model'||item.kind==='group'){const o=sceneObjects.unpack(item,data.textures||{},images);idMap.set(String(item.id),o.id);restored.push(o);continue;}
+    if(item.kind==='lamp'){const l=createLamp_(item.lamp.type,{...item.lamp,position:item.position,quaternion:item.quaternion});if(item.name)l.name=item.name;idMap.set(String(item.id),l.id);restored.push(l);continue;}
     if(item.kind==='camera'){const c=createCamera(item.name||'Camera');if(item.name)c.name=item.name;c.root.position.fromArray(item.position||[3,2.4,5]);c.root.quaternion.fromArray(item.quaternion||[0,0,0,1]);idMap.set(String(item.id),c.id);c.cameraSettings={...cameraDefaults,...item.cameraSettings};rebuildCameraGizmo(c);if(item.isRenderCamera)restoredRenderCameraId=c.id;restored.push(c);continue;}
     const material=newMaterial();
     if(item.material){material.color.setHex(item.material.color);material.roughness=item.material.roughness;material.metalness=item.material.metalness;}
@@ -2279,7 +2357,7 @@ function sceneReadings() {
   let tris = 0, verts = 0, meshes = 0, hidden = 0, heaviest = null, keys = rigMode.keyTimes().length;
   const materials = new Set();
   for (const o of objects) {
-    if (o.kind === 'camera') continue;
+    if (o.kind === 'camera' || o.kind === 'lamp') continue;
     if (!o.root.visible) { hidden++; continue; }
     let own = 0;
     eachOwn(o.root, c => {

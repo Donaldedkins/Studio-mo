@@ -104,3 +104,32 @@ test('motion path adapter moves points by their keys, adds points on the line, b
   assert.equal(A.addPoint(49, 0.5, new THREE.Vector3()), -1, 'no second key on the same frame');
   A.select(2); assert.equal(sel, 2); assert.ok(applied > 0);
 });
+
+import { canDrop } from '../app/src/main/assets/www/modules/tree-drag.js';
+import * as H from '../app/src/main/assets/www/modules/hierarchy.js';
+test('drag rules: no dropping onto itself, its own child, or taking out what has no parent', () => {
+  const scene = new THREE.Scene(), mk = id => { const o = { id, root: new THREE.Group() }; scene.add(o.root); return o; };
+  const car = mk(1), wheel = mk(2), other = mk(3), objects = [car, wheel, other];
+  assert.equal(canDrop(wheel, null, objects), false, 'nothing to take out of');
+  H.link(wheel, car, { scene, objects });
+  assert.equal(canDrop(wheel, null, objects), true);
+  assert.equal(canDrop(car, wheel, objects), false, 'a group cannot go inside its own child');
+  assert.equal(canDrop(wheel, car, objects), false, 'already there');
+  assert.equal(canDrop(wheel, other, objects), true);
+  assert.equal(canDrop(car, car, objects), false);
+});
+
+import { createLamp, rebuildLamp, packLamp, LAMP_TYPES } from '../app/src/main/assets/www/modules/lamps.js';
+test('lamps: point, spot and sun build the right light, rebuild after edits, and save/restore', () => {
+  assert.deepEqual(LAMP_TYPES.map(t => t[0]), ['point', 'spot', 'sun']);
+  const kinds = { point: 'isPointLight', spot: 'isSpotLight', sun: 'isDirectionalLight' };
+  for (const [type, flag] of Object.entries(kinds)) {
+    const { root, lamp } = createLamp(type);
+    const light = root.children.find(c => c[flag]); assert.ok(light, type);
+    assert.ok(root.children.some(c => c.userData.helper), 'symbol is marked as helper so renders skip it');
+    lamp.intensity = 7; lamp.color = 0xff0000; rebuildLamp(root, lamp);
+    const again = root.children.find(c => c[flag]); assert.equal(again.intensity, 7); assert.equal(again.color.getHex(), 0xff0000);
+    assert.equal(root.children.filter(c => c[flag]).length, 1, 'no duplicate lights after rebuild');
+    const saved = packLamp({ lamp }); assert.equal(createLamp(type, saved).lamp.intensity, 7);
+  }
+});

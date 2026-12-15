@@ -1,12 +1,14 @@
 // The scene tree and the "Hierarchy" controls of the side panel.
 import * as H from './hierarchy.js';
 import { longPress } from './objects/longpress.js';
+import { attachTreeDrag } from './tree-drag.js';
 
 const collapsed = new Set();
 
 export function renderTree({ host, objects, state, select, marked = () => false, toggleVisible, setParent, say, redraw, hold }) {
   host.replaceChildren();
-  for (const { o, depth, children } of H.treeOrder(objects, collapsed)) {
+  const order = H.treeOrder(objects, collapsed); host._order = order.map(x => x.o);
+  for (const { o, depth, children } of order) {
     const row = document.createElement('div'); row.className = 'scene-row';
     const name = document.createElement('button');
     name.className = o === state.selected || marked(o) ? 'on' : '';
@@ -31,7 +33,10 @@ export function renderTree({ host, objects, state, select, marked = () => false,
       if (!state.selected || state.selected === o) return say('First select the child, then press ⌁ on its new parent');
       setParent(state.selected, o);
     };
-    row.append(name, eye, link); host.append(row);
+    const grip = document.createElement('button');
+    grip.className = 'scene-grip'; grip.textContent = '⠿'; grip.title = 'Drag to move into or out of a group'; grip.style.cssText = 'padding:0 4px;min-width:18px;opacity:.7';
+    attachTreeDrag(grip, o, { host, objects, setParent, say, redraw });
+    row.append(grip, name, eye, link); host.append(row);
   }
   if (!objects.length) { const n = document.createElement('div'); n.textContent = 'No objects yet'; n.style.color = '#8290a2'; host.append(n); }
 }

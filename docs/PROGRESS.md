@@ -1,5 +1,11 @@
 # Anora 3D progress log
 
+## 2026-12-15 - Graph Editor, Motion Graph, timelines, draggable keys, editable paths (who: Claude)
+- Branch: `anora-upgrade-2026-12-15`, third commit. Not merged to trunk.
+- Changed: the old curve view is now "Motion Graph" (values over time); new `modules/anim/graph-editor.js` + `easing.js` (floating Graph Editor card: segment curve, two draggable bezier handles, presets linear/ease/in/out/overshoot/anticipate/hold, scope key/channel/all axes). Timeline keys (`anim/keydrag.js`) are one tick per keying set and time, draggable (snaps to frames, moves the whole set), long-press opens the Edit/Delete menu, and keys outside the active set (e.g. position when in Rotation) are grayed. `anim/timelines.js`: "Timelines" button above the strip lists every animated owner, tap one to edit it, with a dropdown of the animated property set. `anim/material.js`: new Material key set (opacity, roughness, metalness, glow). `modules/path-edit.js`: shared path editor (drag points, tap a point for 2 handles, tap the line to add a point) used by the car driver path (handles saved as `ho`/`hi` per point, `drive/core.js` samples cubic segments only when handles exist) and by object motion paths (`anim/motion-path-edit.js`; handles bend a segment by setting each axis' bezier value handle).
+- Tested: unit tests `tests/graph-editor.test.mjs`; headless Chromium load shows no console errors. Not tested on a phone: touch feel of key dragging/long press, handle picking size, motion-path handle mapping (an axis with equal start/end values cannot be bent).
+- Not done: texture-scroll key channel, Add light modal and shapes in the left pad, live camera blur, drag-out-of-hierarchy, and all render items.
+
 ## 2026-12-15 - free drag, longer gizmo shapes, bigger scale handles (who: Claude)
 - Branch: `anora-upgrade-2026-12-15`, second commit. Not merged to trunk.
 - Changed: new `modules/free-drag.js` (in Move mode, press on the selected object, also where the gizmo overlaps it but not on a handle, and drag to carry it on the plane facing the camera; works for a multiselection; one undo step); `modules/gizmo-style.js` now also lengthens arrows, scale ends, shafts and touch pickers, grows rotate arcs from their middle (full ring at length 2), makes scale shafts span both ends and scale handles bigger; multiselect auto window 0.9 s to 1.2 s.

@@ -4,6 +4,7 @@
 // The "car frame" sits on the ground at the middle of the wheels, +Z forward and +Y up.
 import * as THREE from '../../lib/three.module.js';
 
+import { bezierPath, hasHandles } from '../path-edit.js';
 const V = a => new THREE.Vector3().fromArray(a);
 const UP = new THREE.Vector3(0, 1, 0);
 const STEP = 0.05, MAX_SAMPLES = 2400;
@@ -23,7 +24,7 @@ export function samplePath(points, roundness = 1, loop = false) {
   if (points.length < 2) return [];
   const list = points.map(x => V(x.p));
   const closed = loop && list.length > 2;
-  const curve = new THREE.CatmullRomCurve3(list, closed, 'catmullrom', 0.5 * roundness);
+  const curve = hasHandles(points) ? bezierPath(points, closed, roundness) : new THREE.CatmullRomCurve3(list, closed, 'catmullrom', 0.5 * roundness);
   const legs = closed ? list.length : list.length - 1;
   const rough = list.reduce((s, p, i) => s + (i ? p.distanceTo(list[i - 1]) : 0), 0);
   const count = Math.min(MAX_SAMPLES, Math.max(legs * 8, Math.ceil(rough / STEP)));

@@ -38,6 +38,12 @@ import { renderTree, hierarchyPage } from './modules/hierarchy-ui.js';
 import { createMultiSelect } from './modules/multiselect.js';
 import { createGizmoStyle } from './modules/gizmo-style.js';
 import { createFreeDrag } from './modules/free-drag.js';
+import { createGraphEditor } from './modules/anim/graph-editor.js';
+import { attachKeyDrag, moveKeysAt, dimmed } from './modules/anim/keydrag.js';
+import { createTimelinesSheet, listTimelines } from './modules/anim/timelines.js';
+import { createPathEditor } from './modules/path-edit.js';
+import { createMotionPathAdapter } from './modules/anim/motion-path-edit.js';
+import { isMaterialChannel, readMaterial, writeMaterial } from './modules/anim/material.js';
 import { createDriveMode } from './modules/drive/mode.js';
 import { createFilamentPreview, drawOverFilament } from './modules/filament-preview.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
@@ -475,7 +481,7 @@ function booleanWith(otherId, op) {
   ui();
 }
 
-const driveMode = createDriveMode({ camera, canvas: renderer.domElement, objects, state, time, ground, history, say, ui: () => ui(),
+const driveMode = createDriveMode({ camera, canvas: renderer.domElement, orbit, objects, state, time, ground, history, say, ui: () => ui(),
   addShape({ name, mesh: data, position, color }) {
     const material = newMaterial(); material.color.setHex(color);
     const { mesh, faceOfTri } = shape(data, material);
@@ -673,12 +679,12 @@ function upgradeMaterials(o) {
 
 // ---------- animation ----------
 const channels = {
-  object: ['px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz'],
+  object: ['px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'opacity', 'roughness', 'metalness', 'glow'],
   camera: ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'focal', 'focus'],
   light: ['az', 'el', 'power'],
 };
 const keyGroups = {
-  object: { transform: ['px', 'py', 'pz'], rotation: ['rx', 'ry', 'rz'], scale: ['sx', 'sy', 'sz'] },
+  object: { transform: ['px', 'py', 'pz'], rotation: ['rx', 'ry', 'rz'], scale: ['sx', 'sy', 'sz'], material: ['opacity', 'roughness', 'metalness', 'glow'] },
   camera: { transform: ['px', 'py', 'pz'], aim: ['tx', 'ty', 'tz'], lens: ['focal', 'focus'] },
   light: { lighting: ['az', 'el', 'power'] },
 };
@@ -691,6 +697,7 @@ function readChannel(owner, c) {
   }
   if (owner === 'light') return light[c];
   const o = objects.find(x => x.id === +owner);
+  if (isMaterialChannel(c)) return readMaterial(o.root, c);
   if (c[0] === 'q') return o.root.quaternion[c[1]];
   return o.root[part[c[0]]][c[1]];
 }
@@ -701,7 +708,8 @@ function writeChannel(owner, c, v) {
   } else if (owner === 'light') light[c] = v;
   else {
     const o = objects.find(x => x.id === +owner);
-    if (o) { if (c[0] === 'q') o.root.quaternion[c[1]] = v; else o.root[part[c[0]]][c[1]] = v; }
+    if (o && isMaterialChannel(c)) writeMaterial(o.root, c, v);
+    else if (o) { if (c[0] === 'q') o.root.quaternion[c[1]] = v; else o.root[part[c[0]]][c[1]] = v; }
   }
 }
 let keyTarget = 'object';
@@ -740,13 +748,15 @@ let selectedTimelineKey = null;
 function deleteSelectedTimelineKey() {
   if (!selectedTimelineKey && rigMode.deleteKey(time.t, 0.5 / time.fps)) return;
   if (!selectedTimelineKey) return deleteKeyHere();
-  const {owner,channel,key} = selectedTimelineKey;
-  const list = tracks[owner]?.[channel];
-  if (!list) return;
+  const {owner,key,group} = selectedTimelineKey;
+  if (!tracks[owner]) return;
+  const target = owner==='camera'||owner==='light'?owner:'object';
   const before=JSON.stringify(tracks[owner]);
-  const i = list.indexOf(key);
-  if (i >= 0) list.splice(i,1);
-  if (!list.length) delete tracks[owner][channel];
+  for (const c of (keyGroups[target]?.[group]||[selectedTimelineKey.channel])) {
+    const list = tracks[owner][c]; if (!list) continue;
+    tracks[owner][c] = list.filter(k => Math.abs(k.t-key.t) > 1e-4);
+    if (!tracks[owner][c].length) delete tracks[owner][c];
+  }
   if (!Object.keys(tracks[owner]||{}).length) delete tracks[owner];
   const after=JSON.stringify(tracks[owner]||{});
   const restore=value=>()=>{if(value==='{}')delete tracks[owner];else tracks[owner]=JSON.parse(value);selectedTimelineKey=null;graph.key=null;applyTime();drawTimeline();drawGraph();};
@@ -800,6 +810,7 @@ function applyTime() {
           const q=evaluateObjectQuaternion(set,time.t,o);
           if(q) o.root.quaternion.copy(q);
         }
+        for (const mc of ['opacity','roughness','metalness','glow']) { const mv = value(mc); if (mv !== null) writeMaterial(o.root, mc, mv); }
         const sx=value('sx'), sy=value('sy'), sz=value('sz');
         if (sx!==null) o.root.scale.x=sx;
         if (sy!==null) o.root.scale.y=sy;
@@ -867,31 +878,73 @@ function showTimelineKeyActions(){
  const left=Math.max(8,Math.min(timeBox.width-156,r.left-timeBox.left+12));
  menu.style.left=left+'px';menu.hidden=false;
 }
+const groupLabels={transform:'Position',rotation:'Rotation',scale:'Scale',material:'Material',aim:'Camera aim',lens:'Lens',lighting:'Light intensity'};
+const graphEditor=createGraphEditor({
+  begin:()=>curveEdit(),
+  changed:()=>{applyTime();drawGraph();},
+  getContext:()=>{
+    const list=curve(),key=graph.key;
+    if(!list||!key||list.indexOf(key)<0||list.indexOf(key)>=list.length-1)return null;
+    return {tracks:tracks[ownerId()]||{},channel:graph.channel,key,channels:keyGroups[keyTarget]?.[activeKeyGroup]||[],label:graph.channel+' · frame '+Math.round(key.t*time.fps)};
+  }});
+const timelinesSheet=createTimelinesSheet({
+  anchor:$('play'),fps:()=>time.fps,
+  rows:()=>listTimelines(tracks,objects),
+  currentOwner:()=>ownerId(),
+  choose:r=>{
+    const o=objects.find(x=>String(x.id)===r.owner);
+    if(o){keyTarget='object';if(state.selected!==o)select(o);}else keyTarget=r.owner;
+    const target=r.owner==='camera'||r.owner==='light'?r.owner:'object';
+    activeKeyGroup=Object.keys(keyGroups[target]).find(g=>keyGroups[target][g].some(c=>tracks[r.owner]?.[c]?.length))||Object.keys(keyGroups[target])[0];
+    graph.channel='';graph.key=null;selectedTimelineKey=null;
+    drawTimeline();drawGraph();ui();
+  },
+  groups:()=>Object.keys(keyGroups[keyTarget]||{}).map(g=>[g,groupLabels[g]||g]),
+  currentGroup:()=>activeKeyGroup,
+  chooseGroup:g=>{
+    activeKeyGroup=g;
+    if(keyTarget==='object'){const m=({transform:'translate',rotation:'rotate',scale:'scale'})[g];if(m)gizmo.setMode(m);}
+    graph.channel='';graph.key=null;drawTimeline();drawGraph();ui();
+  }});
 function drawTimeline(){
+  graphEditor.refresh();
   const strip=$('keystrip'); if(!strip)return;
   strip.replaceChildren();
   const total=time.frames/time.fps;
   const lane=document.createElement('div');lane.className='keylane';
   let count=0;
+  const currentOwner=ownerId();
   for(const owner of Object.keys(tracks)){
-    const channelsForOwner=tracks[owner]||{};
+    const set=tracks[owner]||{};
     const target=owner==='camera'||owner==='light'?owner:'object';
-    const visibleGroup=keyGroups[target]?.[activeKeyGroup]||[];
-    for(const channel of Object.keys(channelsForOwner).filter(c=>visibleGroup.includes(c))){
-      const list=channelsForOwner[channel]; if(!list.length)continue;
-      const object=objects.find(o=>String(o.id)===owner);
-      for(const key of list){
+    const object=objects.find(o=>String(o.id)===owner);
+    for(const [group,groupChannels] of Object.entries(keyGroups[target]||{})){
+      const channelsHere=groupChannels.filter(c=>set[c]?.length);
+      const times=[...new Set(channelsHere.flatMap(c=>set[c].map(k=>Math.round(k.t*1e4)/1e4)))].sort((x,y)=>x-y);
+      for(const t0 of times){
+        const channel=channelsHere.find(c=>set[c].some(k=>Math.abs(k.t-t0)<1e-4));
+        const key=set[channel].find(k=>Math.abs(k.t-t0)<1e-4);
         const mark=document.createElement('button');
-        mark.className='keytick'+(selectedTimelineKey?.key===key?' selected':'');
-        mark.style.left=(Math.max(0,Math.min(1,key.t/total))*100)+'%';
-        mark.title=(object?.name||owner)+' · '+channel+' · frame '+Math.round(key.t*time.fps);
-        mark.onclick=()=>{
+        const active=group===activeKeyGroup&&owner===currentOwner;
+        mark.className='keytick'+(selectedTimelineKey?.key===key?' selected':'')+(active?'':' dim');
+        mark.style.left=(Math.max(0,Math.min(1,t0/total))*100)+'%';
+        mark.title=(object?.name||owner)+' · '+group+' · frame '+Math.round(t0*time.fps);
+        const pick=()=>{
           if(object){keyTarget='object';if(state.selected!==object)select(object);}
           else keyTarget=owner;
-          selectedTimelineKey={owner,channel,key};
-          activeKeyGroup=Object.keys(keyGroups[keyTarget]||{}).find(group=>keyGroups[keyTarget][group].includes(channel))||activeKeyGroup;
+          selectedTimelineKey={owner,channel,key,group};
+          activeKeyGroup=group;
           graph.channel=channel;graph.key=key;
-          setTime(key.t);drawTimeline();drawGraph();ui();showTimelineKeyActions();
+        };
+        let live=t0,undo=null;
+        const drag=attachKeyDrag(mark,{lane,total,fps:time.fps,
+          onStart:()=>{pick();undo=curveEdit();live=key.t;},
+          onDrag:t=>{ if(!moveKeysAt(set,channelsHere,live,t))return false; live=t; time.t=t; applyTime(); syncTimeline(); return true; },
+          onEnd:()=>{undo?.();undo=null;drawTimeline();drawGraph();ui();},
+          onLong:()=>{undo=null;pick();drawTimeline();showTimelineKeyActions();}});
+        mark.onclick=()=>{
+          if(drag.consumed())return;
+          pick();setTime(key.t);drawTimeline();drawGraph();ui();showTimelineKeyActions();
         };
         lane.append(mark);count++;
       }
@@ -903,7 +956,7 @@ function drawTimeline(){
     lane.append(mark);count++;
   }
   if(count)strip.append(lane);
-  else{const empty=document.createElement('span');empty.textContent='No '+activeKeyGroup+' keys';empty.style.cssText='color:#8290a2;padding:1px 5px;font-size:9px';strip.append(empty);}
+  else{const empty=document.createElement('span');empty.textContent='No keys yet';empty.style.cssText='color:#8290a2;padding:1px 5px;font-size:9px';strip.append(empty);}
 }
 
 // ---------- graph editor ----------
@@ -931,6 +984,11 @@ function updateMotionPath() {
   motionPath.points.geometry.dispose();motionPath.points.geometry=new THREE.BufferGeometry().setFromPoints(sorted.map(pos));
 }
 function curve() { return tracks[ownerId()]?.[graph.channel]; }
+let motionSel = -1;
+const motionEditor = createPathEditor({ dom: renderer.domElement, camera, orbit, drawLine: false, adapter: createMotionPathAdapter({
+  tracks, owner: ownerId, rootOf: () => state.selected.root, evaluate, setKey, applyTime, begin: () => curveEdit(), fps: () => time.fps,
+  getSel: () => motionSel, setSel: (i, t) => { motionSel = i; selectedTimelineKey = null; if (t !== undefined) setTime(t); },
+  enabled: () => { const o = ownerId(); return !!(motionPath.on && o && o !== 'camera' && o !== 'light' && state.selected && tracks[o] && ['px','py','pz'].some(c => (tracks[o][c] || []).length > 1)); } }) });
 function drawGraph() {
   const c = $('graph');
   c.style.display = graph.on ? 'block' : 'none';
@@ -1080,14 +1138,14 @@ function renderFrame() {
       const helpers = [gizmoHelper, motionPath.line, motionPath.points, ...cameraObjects().map(o => o.root)];
       drawOverFilament({ renderer, scene, camera, objects, helpers, preview: preview.objects() });
       rigMode.draw(renderer);
-      driveMode.draw(renderer);
+      driveMode.draw(renderer); motionEditor.draw(renderer);
     }
     return;
   }
   syncCameraObject();
   applySettings();
   if (cam.dof) composer.render(); else renderer.render(scene, camera);
-  if (!busy) { rigMode.draw(renderer); driveMode.draw(renderer); }
+  if (!busy) { rigMode.draw(renderer); driveMode.draw(renderer); motionEditor.draw(renderer); }
 }
 function filamentViewportBounds() {
   if (!window.AndroidFilament) return;
@@ -1815,7 +1873,7 @@ const basePages = {
       ui();
     });
     title('Keying set');
-    choose(Object.keys(keyGroups[keyTarget]).map(k => [k, ({transform:'Position / Transform',rotation:'Rotation',scale:'Scale',aim:'Camera aim',lens:'Lens',lighting:'Lighting'})[k] || k]), activeKeyGroup, v => {
+    choose(Object.keys(keyGroups[keyTarget]).map(k => [k, ({transform:'Position / Transform',rotation:'Rotation',scale:'Scale',material:'Material (opacity, roughness, metal, glow)',aim:'Camera aim',lens:'Lens',lighting:'Lighting (light intensity)'})[k] || k]), activeKeyGroup, v => {
       activeKeyGroup = v;
       if (keyTarget === 'object') {
         const mode = ({transform:'translate',rotation:'rotate',scale:'scale'})[v];
@@ -1829,9 +1887,11 @@ const basePages = {
     button('Delete keys at current frame', deleteKeyHere);
     slider('Length (frames)', time, 'frames', 24, Math.max(600, time.frames), 1, syncTimeline);
     title('Animation editors');
-    button(graph.on ? 'Show timeline' : 'Open graph editor', () => { graph.on = !graph.on; ui(); }, graph.on);
+    button(graph.on ? 'Close Motion Graph' : 'Open Motion Graph (values over time)', () => { graph.on = !graph.on; ui(); }, graph.on);
+    button(graphEditor.isOpen() ? 'Close Graph Editor' : 'Open Graph Editor (easing, interpolation)', () => { graphEditor.toggle(); ui(); }, graphEditor.isOpen());
+    button('All timelines…', () => timelinesSheet.open());
     button(motionPath.on ? 'Hide 3D motion path' : 'Show 3D motion path', () => { motionPath.on = !motionPath.on; updateMotionPath(); ui(); }, motionPath.on);
-    note('The graph editor shares the lower workspace with the compact keyframe strip. Position, rotation and scale are edited independently and combined during playback.');
+    note('The Motion Graph shares the lower workspace with the compact keyframe strip. Position, rotation and scale are edited independently and combined during playback.');
     const groupChannels = keyGroups[keyTarget]?.[activeKeyGroup] || [];
     const set = Object.keys(tracks[ownerId()] || {}).filter(c => groupChannels.includes(c));
     if (!set.length) return note('No keys in this property group yet. Set a value at a frame and press +Keyframe.');

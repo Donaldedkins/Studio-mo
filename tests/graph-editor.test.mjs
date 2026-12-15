@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../app/src/main/assets/www/lib/three.module.js';
+import { evaluate } from '../app/src/main/assets/www/anim.js';
+import { PRESETS, applyPreset, presetOf, setHandle, targetKeys, segmentSamples } from '../app/src/main/assets/www/modules/anim/easing.js';
+import { moveKeysAt, frameTime, dimmed } from '../app/src/main/assets/www/modules/anim/keydrag.js';
+import { listTimelines } from '../app/src/main/assets/www/modules/anim/timelines.js';
+import { readMaterial, writeMaterial, isMaterialChannel } from '../app/src/main/assets/www/modules/anim/material.js';
+
+const key = (t, v) => ({ t, v, mode: 'bezier', h: [0.42, 0, 0.58, 1] });
+
+test('presets set the interpolation and are recognised again', () => {
+  const k = key(0, 0);
+  for (const p of PRESETS) { applyPreset(k, p); assert.equal(presetOf(k), p.id); }
+  setHandle(k, 0, 0.3, 0.9); assert.equal(presetOf(k), 'custom');
+});
+test('handles are clamped in time and may overshoot in value', () => {
+  const k = key(0, 0); setHandle(k, 2, 5, 1.5); assert.deepEqual([k.h[2], k.h[3]], [1, 1.5]);
+  setHandle(k, 0, -1, -9); assert.deepEqual([k.h[0], k.h[1]], [0, -1]);
+});
+test('overshoot preset goes past the end value and hold keeps the start', () => {
+  const a = key(0, 0), b = key(1, 10); applyPreset(a, PRESETS.find(p => p.id === 'over'));
+  assert.ok(Math.max(...segmentSamples(a).map(p => p[1])) > 1);
+  assert.ok(evaluate([a, b], 0.6) > 0);
+  applyPreset(a, PRESETS.find(p => p.id === 'hold')); assert.equal(evaluate([a, b], 0.7), 0);
+});
+test('scope picks the keys an edit reaches', () => {
+  const tracks = { px: [key(0, 0), key(1, 1), key(2, 2)], py: [key(0, 0), key(1, 1)] };
+  assert.equal(targetKeys('key', { tracks, channel: 'px', key: tracks.px[1], channels: ['px', 'py'] }).length, 1);
+  assert.equal(targetKeys('channel', { tracks, channel: 'px', key: tracks.px[0], channels: ['px', 'py'] }).length, 2);
+  assert.equal(targetKeys('set', { tracks, channel: 'px', key: tracks.px[0], channels: ['px', 'py'] }).length, 3);
+});
+test('dragging a key moves its whole group, refuses collisions, keeps order', () => {
+  const set = { px: [key(0, 0), key(1, 1), key(2, 2)], py: [key(1, 5)], ry: [key(1, 9)] };
+  assert.equal(moveKeysAt(set, ['px', 'py'], 1, 2), false);
+  assert.equal(moveKeysAt(set, ['px', 'py'], 1, 1.5), true);
+  assert.deepEqual(set.px.map(k => k.t), [0, 1.5, 2]); assert.equal(set.py[0].t, 1.5); assert.equal(set.ry[0].t, 1, 'other keying sets stay put');
+  assert.equal(moveKeysAt(set, ['px', 'py'], 1.5, 0.25), true); assert.deepEqual(set.px.map(k => k.t), [0, 0.25, 2]);
+});
+test('frame snapping and grayed keys', () => {
+  assert.equal(frameTime(150, 100, 200, 5, 24), 1.25);
+  assert.equal(frameTime(-50, 100, 200, 5, 24), 0);
+  assert.equal(dimmed('px', ['rx', 'ry', 'rz']), true); assert.equal(dimmed('ry', ['rx', 'ry', 'rz']), false);
+});
+test('timelines list every animated owner, objects first', () => {
+  const rows = listTimelines({ camera: { px: [key(0, 0)] }, 3: { px: [key(1, 0), key(2, 1)] }, 4: {} }, [{ id: 3, name: 'Car' }]);
+  assert.deepEqual(rows.map(r => r.label), ['Car', 'Viewport camera']);
+  assert.equal(rows[0].keys, 2); assert.equal(rows[0].last, 2);
+});
+test('material channels read and write opacity, roughness, metalness, glow', () => {
+  const root = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.4 }));
+  assert.ok(isMaterialChannel('glow') && !isMaterialChannel('px'));
+  writeMaterial(root, 'opacity', 0.5); assert.equal(root.material.opacity, 0.5); assert.equal(root.material.transparent, true);
+  writeMaterial(root, 'roughness', 3); assert.equal(root.material.roughness, 1);
+  writeMaterial(root, 'glow', 2); assert.equal(readMaterial(root, 'glow'), 2);
+  writeMaterial(root, 'opacity', 1); assert.equal(root.material.transparent, false);
+});
+
+import { bezierPath, autoHandles, nearestOnPolyline, hasHandles } from '../app/src/main/assets/www/modules/path-edit.js';
+import { samplePath } from '../app/src/main/assets/www/modules/drive/core.js';
+import { createMotionPathAdapter, motionTimes } from '../app/src/main/assets/www/modules/anim/motion-path-edit.js';
+import { setKey } from '../app/src/main/assets/www/anim.js';
+
+test('handle path passes through every point and handles bend it', () => {
+  const pts = [{ p: [0, 0, 0] }, { p: [10, 0, 0] }, { p: [20, 0, 0] }];
+  const c = bezierPath(pts), near = (v, x) => Math.abs(v.x - x) < 1e-6;
+  assert.ok(near(c.getPoint(0), 0) && near(c.getPoint(0.5), 10) && near(c.getPoint(1), 20));
+  assert.ok(Math.abs(c.getPoint(0.25).z) < 1e-9, 'straight when no handle is bent');
+  const bent = bezierPath([{ p: [0, 0, 0], ho: [3, 0, 6] }, pts[1], pts[2]]);
+  assert.ok(bent.getPoint(0.25).z > 0.5, 'dragging the out handle sideways curves the first leg');
+  assert.ok(near(bent.getPoint(0.5), 10));
+  assert.ok(hasHandles([{ p: [0, 0, 0], hi: [1, 0, 0] }]) && !hasHandles(pts));
+});
+test('car path sampling accepts handles and keeps start and end', () => {
+  const pts = [{ p: [0, 0, 0], speed: 1 }, { p: [10, 0, 0], speed: 1, ho: [2, 0, 4] }, { p: [20, 0, 0], speed: 1 }];
+  const s = samplePath(pts);
+  assert.ok(Math.hypot(...s[0].p.toArray()) < 1e-6 && Math.abs(s[s.length - 1].p.x - 20) < 1e-6);
+  assert.ok(s.some(x => Math.abs(x.p.z) > 0.5));
+});
+test('auto handles are smooth and equal-opposite; polyline picking finds the nearest segment', () => {
+  const list = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(5, 0, 0), new THREE.Vector3(10, 5, 0)];
+  const h = autoHandles(list, 1); assert.ok(h.out.distanceTo(h.in.clone().negate()) < 1e-9 && h.out.x > 0);
+  const n = nearestOnPolyline([[0, 0], [100, 0], [100, 100]], 100, 40);
+  assert.equal(n.index, 1); assert.ok(Math.abs(n.f - 0.4) < 1e-9 && n.d === 0);
+});
+test('motion path adapter moves points by their keys, adds points on the line, bends with handles', async () => {
+  const { tracks, evaluate, setKey } = await import('../app/src/main/assets/www/anim.js');
+  for (const k of Object.keys(tracks)) delete tracks[k];
+  for (const [t, v] of [[0, [0, 0, 0]], [2, [10, 4, 0]]]) ['px', 'py', 'pz'].forEach((c, i) => setKey('7', c, t, v[i]));
+  const root = new THREE.Object3D(); let sel = -1, applied = 0, ended = 0;
+  const A = createMotionPathAdapter({ tracks, owner: () => '7', rootOf: () => root, evaluate, setKey, applyTime: () => applied++, begin: () => () => ended++, getSel: () => sel, setSel: i => sel = i, fps: () => 24, enabled: () => true });
+  assert.deepEqual(motionTimes(tracks['7']), [0, 2]);
+  assert.equal(A.points().length, 2); assert.equal(A.line().length, 101);
+  A.setPoint(1, new THREE.Vector3(12, 4, 3));
+  assert.deepEqual(['px', 'py', 'pz'].map(c => tracks['7'][c][1].v), [12, 4, 3]);
+  const before = A.points()[0].out.clone();
+  assert.ok(before.distanceTo(A.points()[0].p) > 0.1, 'a handle sitting on its key is drawn pulled out so it can be grabbed');
+  A.setHandle(0, 'out', before.clone().add(new THREE.Vector3(0, 0, 0)));
+  assert.equal(tracks['7'].px[0].h[1], 0, 'grabbing without moving changes nothing');
+  A.setHandle(0, 'out', new THREE.Vector3(8, 4, 0));
+  assert.ok(Math.abs(tracks['7'].px[0].h[1] - 4 / 12) < 1e-9, 'relative to the pulled-out display spot');
+  const mid = A.addPoint(49, 0.5, new THREE.Vector3(6, 5, 1));
+  assert.equal(mid, 1); assert.deepEqual(motionTimes(tracks['7']), [0, 1, 2]);
+  assert.equal(A.addPoint(49, 0.5, new THREE.Vector3()), -1, 'no second key on the same frame');
+  A.select(2); assert.equal(sel, 2); assert.ok(applied > 0);
+});

@@ -3,11 +3,12 @@ import * as THREE from '../../lib/three.module.js';
 import * as D from './core.js';
 import { testCar } from './testcar.js';
 import { partsOf, hasSkin, detachPart } from './parts.js';
+import { createPathEditor, autoHandles } from '../path-edit.js';
 
 const clone = data => JSON.parse(JSON.stringify(data));
 const M4 = a => new THREE.Matrix4().fromArray(a);
 
-export function createDriveMode({ camera, canvas, objects, state, time, ground, history, say, ui, addShape, addPart, removeObject }) {
+export function createDriveMode({ camera, canvas, orbit, objects, state, time, ground, history, say, ui, addShape, addPart, removeObject }) {
   const baked = new WeakMap();   // body object -> { key, frames, blocked }
   const overlay = new THREE.Scene();
   const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x4fd8ff, depthTest: false }));
@@ -292,23 +293,39 @@ export function createDriveMode({ camera, canvas, objects, state, time, ground, 
   }
 
   // ---------- path overlay (viewport only, never rendered) ----------
-  function draw(renderer) {
-    const o = body();
-    if (!open || state.tab !== 'Rigging' || !o?.drive) return;
-    const d = o.drive, next = JSON.stringify([d.points, d.roundness, d.loop, point]);
-    if (next !== drawn) {
-      drawn = next;
-      const lift = p => p.clone().add(new THREE.Vector3(0, 0.03, 0));
-      line.geometry.dispose(); dots.geometry.dispose();
-      line.geometry = new THREE.BufferGeometry().setFromPoints(D.samplePath(d.points, d.roundness, d.loop).map(s => lift(s.p)));
-      dots.geometry = new THREE.BufferGeometry().setFromPoints(d.points.map(x => lift(new THREE.Vector3(...x.p))));
-      dots.geometry.setAttribute('color', new THREE.Float32BufferAttribute(d.points.flatMap((_, i) => (i === point ? [1, 0.63, 0.1] : [0.3, 0.85, 1])), 3));
-    }
-    const auto = renderer.autoClear;
-    renderer.autoClear = false;
-    renderer.render(overlay, camera);
-    renderer.autoClear = auto;
-  }
+  const pathOn = () => { const o = body(); return !!(open && state.tab === 'Rigging' && o?.drive && !setup); };
+  const editor = createPathEditor({ dom: canvas, camera, orbit, adapter: {
+    enabled: pathOn,
+    selected: () => point,
+    select: i => { point = i; ui(); },
+    line: () => { const d = body().drive; return D.samplePath(d.points, d.roundness, d.loop).map(s => s.p.clone().add(new THREE.Vector3(0, 0.03, 0))); },
+    points: () => {
+      const d = body().drive, list = d.points.map(x => new THREE.Vector3(...x.p));
+      return d.points.map((x, i) => {
+        const auto = autoHandles(list, i, d.loop && list.length > 2, d.roundness), lift = new THREE.Vector3(0, 0.03, 0);
+        const p = list[i].clone().add(lift);
+        return { p, out: p.clone().add(x.ho ? new THREE.Vector3(...x.ho) : auto.out), in: p.clone().add(x.hi ? new THREE.Vector3(...x.hi) : auto.in) };
+      });
+    },
+    setPoint: (i, v) => { body().drive.points[i].p = [v.x, v.y - 0.03, v.z]; },
+    setHandle: (i, which, v) => {
+      const x = body().drive.points[i], p = new THREE.Vector3(...x.p).add(new THREE.Vector3(0, 0.03, 0)), off = v.clone().sub(p).toArray();
+      const mine = which === 'out' ? 'ho' : 'hi', other = which === 'out' ? 'hi' : 'ho';
+      x[mine] = off; if (!x[other]) x[other] = off.map(n => -n);   // first edit stays smooth; later each handle is free
+    },
+    addPoint: (index, f, v) => {
+      const d = body().drive, legs = d.loop && d.points.length > 2 ? d.points.length : d.points.length - 1;
+      const count = Math.max(1, D.samplePath(d.points, d.roundness, d.loop).length - 1);
+      const leg = Math.min(legs - 1, Math.floor((index + f) / count * legs)), a = d.points[leg], b = d.points[(leg + 1) % d.points.length];
+      d.points.splice(leg + 1, 0, { p: [v.x, v.y - 0.03, v.z], speed: ((a.speed ?? 1) + (b.speed ?? 1)) / 2, turn: ((a.turn || 0) + (b.turn || 0)) / 2 });
+      return leg + 1;
+    },
+    begin: () => {
+      const o = body(), before = clone(o.drive);
+      return () => { const after = clone(o.drive); history.push(() => put(o, before), () => put(o, after)); drive(o); ui(); };
+    },
+  } });
+  function draw(renderer) { if (pathOn()) editor.draw(renderer); }
 
   return {
     page, tap, apply, draw,

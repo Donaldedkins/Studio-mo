@@ -67,7 +67,7 @@ export function createObjectActions(app) {
     const add = (text, run) => row.append(el('button', { textContent: text, onclick: run }));
     add('← General', exit);
     if (iso.animate) {
-      add('◆ Key', app.addKey); add('▶ / ⏸', app.togglePlay); add('Graph', app.toggleGraph);
+      add('◆ Key', app.addKey); add('▶ / ⏸', app.togglePlay); add('Motion Graph', app.toggleGraph);
       for (const [text, mode] of [['Move', 'translate'], ['Rotate', 'rotate'], ['Scale', 'scale']]) add(text, () => app.transformMode(mode));
     }
     host.prepend(el('h4', { textContent: iso.animate ? 'Animating in isolation' : 'Isolated' }), row);

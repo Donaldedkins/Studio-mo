@@ -4,12 +4,12 @@ import { longPress } from './objects/longpress.js';
 
 const collapsed = new Set();
 
-export function renderTree({ host, objects, state, select, toggleVisible, setParent, say, redraw, hold }) {
+export function renderTree({ host, objects, state, select, marked = () => false, toggleVisible, setParent, say, redraw, hold }) {
   host.replaceChildren();
   for (const { o, depth, children } of H.treeOrder(objects, collapsed)) {
     const row = document.createElement('div'); row.className = 'scene-row';
     const name = document.createElement('button');
-    name.className = o === state.selected ? 'on' : '';
+    name.className = o === state.selected || marked(o) ? 'on' : '';
     name.style.paddingLeft = (6 + Math.min(depth, 6) * 9) + 'px';
     name.style.overflow = 'hidden'; name.style.whiteSpace = 'nowrap'; name.style.textOverflow = 'ellipsis';
     const fold = document.createElement('span');

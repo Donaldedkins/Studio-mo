@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-15): multiselect, gizmo controls, Motion Graph label
+Requested by the owner on 2026-12-15. New modules `modules/multiselect.js`, `modules/gizmo-style.js`, test `tests/multiselect.test.mjs`; small hooks in `app.js`, `modules/hierarchy-ui.js`, `modules/objects/actions.js`; workflow runs the new test. No signing, Gradle, manifest or release changes. Branch builds and tests only.
+
 ## Current task (2026-12-13): model import, editable rigs and object hierarchy
 Requested by the owner on 2026-12-13 ("fix import features ... rig survives and is editable ... parts hierarchy ... parenting or influence or grouping", and check that build 396 updates cleanly). New modules `modules/import/`, `modules/hierarchy.js`, `hierarchy-ui.js`, `scene-objects.js`, `model-data.js`, test `tests/import.test.mjs`; hooks in `app.js`, `index.html` (Group button), `modules/rig/skin.js` and `mode.js`, the workflow (runs the new test). No signing, Gradle, manifest or release-setting changes. Based on build 396; do not merge to `anora-trunk` without the owner's approval.
 

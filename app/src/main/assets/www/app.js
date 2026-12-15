@@ -35,6 +35,8 @@ import { createObjectActions } from './modules/objects/actions.js';
 import { createSceneObjects } from './modules/scene-objects.js';
 import { eachOwn, parentOf, shown } from './modules/hierarchy.js';
 import { renderTree, hierarchyPage } from './modules/hierarchy-ui.js';
+import { createMultiSelect } from './modules/multiselect.js';
+import { createGizmoStyle } from './modules/gizmo-style.js';
 import { createDriveMode } from './modules/drive/mode.js';
 import { createFilamentPreview, drawOverFilament } from './modules/filament-preview.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
@@ -313,7 +315,9 @@ function primitive(type) {
   ui();
   return o;
 }
+let multi = null;
 function select(o) {
+  multi?.exit(false);
   editor.exit();
   state.selected = o;
   styleCameraGizmos();
@@ -517,6 +521,8 @@ const objectActions = createObjectActions({ scene, camera, orbit, gizmo, objects
   groundSettings: () => groundSettings, applyGround, groundToMesh, select: o => select(o), say, ui: () => ui(),
   leaveCameraView: () => { if (activeViewportCameraId !== null) exitCameraView(); }, openTimeline: on => setTimelineExpanded(on), addKey: () => addKey(), togglePlay: () => setPlaying(!time.playing),
   toggleGraph: () => { graph.on = !graph.on; ui(); }, transformMode: mode => setTransformMode(mode) });
+multi = createMultiSelect({ scene, gizmo, state, select, history, say, ui: () => ui() });
+createGizmoStyle({ gizmo });
 // Holding acts on what is selected; otherwise on the whole model under the finger.
 function heldTarget(part) {
   for (let o = part; o; o = parentOf(o, objects)) if (o === state.selected) return o;
@@ -582,6 +588,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!part) return;
   if (state.tab === 'Camera') { cam.focus = hit.distance; ui(); say('Focus set'); return; }
   const o = pickTarget(part, state.selected, objects);
+  if (multi.tap(o)) return;
   if (o !== state.selected) select(o);
 });
 
@@ -1953,7 +1960,7 @@ function toggleVisible(o){
   apply(!before)();history.push(apply(before),apply(!before));
 }
 function renderScenePanel(){
-  renderTree({host:$('sceneObjects'),objects,state,select,toggleVisible,setParent:sceneObjects.setParent,say,redraw:renderScenePanel,hold:o=>objectActions.menu(o)});
+  renderTree({host:$('sceneObjects'),objects,state,select:o=>{if(!multi.tap(o))select(o);},marked:o=>multi.has(o),toggleVisible,setParent:sceneObjects.setParent,say,redraw:renderScenePanel,hold:o=>objectActions.menu(o)});
   const floor=document.createElement('button');floor.textContent=ground.visible?'▭ Ground':'▭ Ground (hidden)';floor.style.width='100%';
   floor.onclick=()=>objectActions.groundProperties();longPress(floor,()=>objectActions.menu(ground));
   $('sceneObjects').append(floor);

@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-15 - multiselect, gizmo size/style, Motion Graph label (who: Claude)
+- Branch: `anora-upgrade-2026-12-15` (from `anora-import-objects-ux`). Not merged to trunk.
+- Changed: new `modules/multiselect.js` (tap a second object within 0.9 s, in the viewport or the scene list, to start multiselect; further taps add/remove; one gizmo moves, turns or sizes all; tiny right-edge "✕ Multi" button leaves it; one undo step per drag) and `modules/gizmo-style.js` (right-edge hold-to-grow/shrink ▲ ▼ buttons and a round button opening a card for colour saturation, line width, line length; saved on the device); scene list highlights multiselected rows; the isolate-animate button now reads "Motion Graph". Hooks in `app.js`, `hierarchy-ui.js`, `objects/actions.js`; test `tests/multiselect.test.mjs` and a workflow step.
+- Why: owner request of 2026-12-15 (first bundle of a larger Anora upgrade list).
+- Tested: unit tests (pivot maths incl. parented members, gizmo style on a stand-in gizmo). No Android device test; gizmo shaft look and the 0.9 s auto-trigger feel are unverified on a phone.
+- Not done / known issues: real graph editor with handles, editable motion/car paths, draggable keys with long-press delete, rotation-only key view, Timelines list, Add light modal and shapes in the left pad, live camera blur, all render items (conceal button, Filament motion blur, 15 samples, background render overlay and notification, hardware donut), drag-out-of-hierarchy. The main graph is not yet renamed everywhere (only the isolate-animate button).
+- Next: phone test this bundle, then the animation/graph bundle.
+
 ## 2026-12-14 - import and object-handling upgrade (who: Claude)
 - Branch: `anora-import-objects-ux` (from `anora-rig-operating-spec`, plus the unmerged `anora-import-hierarchy-2026-12-13`). Not merged to trunk.
 - Changed: zip import and name-based texture matching; stray part origins centred on import; tap picks the whole model then drills in; long-press menu (isolate, delete, properties, animate in isolation, group/ungroup, origin); editable ground; in-app file browser (`storage/FileBrowser.java`, storage permissions in the manifest); Filament object limit 48 MB to 100 MB; renderer switcher needs a 3 s hold.

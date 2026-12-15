@@ -37,6 +37,7 @@ import { eachOwn, parentOf, shown } from './modules/hierarchy.js';
 import { renderTree, hierarchyPage } from './modules/hierarchy-ui.js';
 import { createMultiSelect } from './modules/multiselect.js';
 import { createGizmoStyle } from './modules/gizmo-style.js';
+import { createFreeDrag } from './modules/free-drag.js';
 import { createDriveMode } from './modules/drive/mode.js';
 import { createFilamentPreview, drawOverFilament } from './modules/filament-preview.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
@@ -523,6 +524,10 @@ const objectActions = createObjectActions({ scene, camera, orbit, gizmo, objects
   toggleGraph: () => { graph.on = !graph.on; ui(); }, transformMode: mode => setTransformMode(mode) });
 multi = createMultiSelect({ scene, gizmo, state, select, history, say, ui: () => ui() });
 createGizmoStyle({ gizmo });
+createFreeDrag({ dom: renderer.domElement, camera, orbit, gizmo, history,
+  targets: () => multi.isActive() ? multi.members().map(o => o.root) : (state.selected?.root.visible ? [state.selected.root] : []),
+  canStart: () => !!gizmo.object && !editor.o && !objectActions.placing && !rigMode.dragging() && !/Rig|Sculpt|Constraint|Camera/i.test(state.tab),
+  onEnd: () => { if (multi.isActive()) multi.refresh(); } });
 // Holding acts on what is selected; otherwise on the whole model under the finger.
 function heldTarget(part) {
   for (let o = part; o; o = parentOf(o, objects)) if (o === state.selected) return o;

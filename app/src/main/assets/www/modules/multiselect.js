@@ -2,7 +2,7 @@
 // objects and one gizmo moves, turns or sizes them all together. A tiny exit button sits on the right edge.
 import * as THREE from '../lib/three.module.js';
 
-const AUTO_MS = 900;
+const AUTO_MS = 1200;
 
 /** Applies the world-space change from `before` to `after` (both THREE.Matrix4 of the pivot) to every member. */
 export function applyPivotDelta(members, before, after) {

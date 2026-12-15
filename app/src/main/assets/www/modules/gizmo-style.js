@@ -9,14 +9,56 @@ export function stepSize(size, dir, ratio = 1.04) {
   return clamp(dir > 0 ? size * ratio : size / ratio, ...LIMITS.size);
 }
 
-/** Thin shaft meshes of the TransformControls gizmo: cylinders with a very small radius. */
-export function shafts(helper) {
-  const out = [];
-  helper.traverse(c => { const p = c.geometry?.parameters; if (c.isMesh && p && p.radiusTop !== undefined && p.radiusTop < 0.05 && p.radiusTop > 0 && p.height >= 0.2) out.push(c); });
-  return out;
+const AXES = new Set(['X', 'Y', 'Z']);
+const BASE = { radius: 0.0075, height: 0.5, end: 0.08, endGrow: 1.6, centre: 0.1, centreGrow: 1.8 };   // TransformControls resets scale every frame, so geometry and positions are changed instead
+
+/** The mode groups (gizmo.translate / rotate / scale and the matching invisible pickers) of a TransformControls helper. */
+export function groupsOf(helper) {
+  const g = helper.children.find(c => c.gizmo && c.picker);
+  return g ? { gizmo: g.gizmo, picker: g.picker } : null;
+}
+const isShaft = m => { const p = m.geometry?.parameters; return !!(m.isMesh && p && p.radiusTop !== undefined && p.radiusTop > 0 && p.radiusTop < 0.05 && p.height >= 0.2); };
+const isArc = m => { const p = m.geometry?.parameters; return !!(m.isMesh && m.geometry.type === 'TorusGeometry' && p && Math.abs(p.radius - 0.5) < 1e-6 && p.tube < 0.05); };
+export const shafts = helper => { const out = []; helper.traverse(c => { if (isShaft(c)) out.push(c); }); return out; };
+
+/** Rotate arc of `length` (1 = the original half circle) that grows or shrinks from its middle; 2 or more is a full ring. */
+export function arcGeometry(Torus, length, tube) {
+  const arc = Math.min(2 * Math.PI, Math.PI * length);
+  const g = new Torus(0.5, tube, 3, 64, arc);
+  g.rotateZ(Math.PI / 2 - arc / 2);          // the original arc is centred on 90 degrees; keep the middle fixed
+  g.rotateY(Math.PI / 2); g.rotateX(Math.PI / 2);
+  return g;
 }
 
-const BASE = { radius: 0.0075, height: 0.5 };   // TransformControls' own shaft; it resets scale every frame, so geometry is swapped
+/** Longer or shorter arrows, scale ends, shafts and rotate arcs; thicker lines; bigger scale handles. */
+export function applyShape(helper, s, geometries) {
+  const G = groupsOf(helper); if (!G) return;
+  const geo = (key, make) => { if (!geometries.has(key)) geometries.set(key, make()); return geometries.get(key); };
+  const r = BASE.radius * s.width;
+  for (const mode of ['translate', 'scale']) for (const kind of ['gizmo', 'picker']) {
+    for (const m of G[kind][mode]?.children || []) {
+      if (m.name === 'XYZ' && kind === 'gizmo' && mode === 'scale' && m.geometry?.type === 'BoxGeometry') {
+        const k = BASE.centre * BASE.centreGrow;
+        m.geometry = geo('centre', () => new m.geometry.constructor(k, k, k));
+        continue;
+      }
+      if (!AXES.has(m.name) || !m.isMesh) continue;
+      if (m.position.lengthSq() > 0 || m.userData.anoraBase) { m.userData.anoraBase ||= m.position.clone(); m.position.copy(m.userData.anoraBase).multiplyScalar(s.length); }
+      if (kind !== 'gizmo') continue;
+      if (isShaft(m)) {
+        if (mode === 'scale') m.geometry = geo('ss' + s.width + '|' + s.length, () => new m.geometry.constructor(r, r, s.length, 3));   // spans both ends
+        else m.geometry = geo('ts' + s.width + '|' + s.length, () => { const g = new m.geometry.constructor(r, r, BASE.height * s.length, 3); g.translate(0, 0.25 * s.length, 0); return g; });
+      } else if (mode === 'scale' && m.geometry?.type === 'BoxGeometry') {
+        const k = BASE.end * BASE.endGrow;
+        m.geometry = geo('end', () => { const g = new m.geometry.constructor(k, k, k); g.translate(0, k / 2, 0); return g; });
+      }
+    }
+  }
+  for (const m of G.gizmo.rotate?.children || []) {
+    if (AXES.has(m.name) && isArc(m)) m.geometry = geo('arc' + s.width + '|' + s.length, () => arcGeometry(m.geometry.constructor, s.length, r));
+  }
+}
+
 export function applyStyle(gizmo, s, { cache = new WeakMap(), geometries = new Map() } = {}) {
   gizmo.setSize(s.size);
   const helper = gizmo.getHelper ? gizmo.getHelper() : gizmo;
@@ -31,15 +73,7 @@ export function applyStyle(gizmo, s, { cache = new WeakMap(), geometries = new M
       if (m._color) m._color.copy(m.color);     // TransformControls copies _color back every frame
     }
   });
-  const key = s.width + '|' + s.length;
-  for (const m of shafts(helper)) {
-    if (!geometries.has(key)) {
-      const g = new m.geometry.constructor(BASE.radius * s.width, BASE.radius * s.width, BASE.height * s.length, 3);
-      g.translate(0, 0.25 * s.length, 0);
-      geometries.set(key, g);
-    }
-    m.geometry = geometries.get(key);
-  }
+  applyShape(helper, s, geometries);
 }
 
 export function createGizmoStyle({ gizmo, host = document.body, store = globalThis.localStorage }) {

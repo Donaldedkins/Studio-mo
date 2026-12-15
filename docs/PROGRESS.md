@@ -1,5 +1,11 @@
 # Anora 3D progress log
 
+## 2026-12-15 - free drag, longer gizmo shapes, bigger scale handles (who: Claude)
+- Branch: `anora-upgrade-2026-12-15`, second commit. Not merged to trunk.
+- Changed: new `modules/free-drag.js` (in Move mode, press on the selected object, also where the gizmo overlaps it but not on a handle, and drag to carry it on the plane facing the camera; works for a multiselection; one undo step); `modules/gizmo-style.js` now also lengthens arrows, scale ends, shafts and touch pickers, grows rotate arcs from their middle (full ring at length 2), makes scale shafts span both ends and scale handles bigger; multiselect auto window 0.9 s to 1.2 s.
+- Tested: unit tests (`tests/multiselect.test.mjs`). No phone test: whether a touch on the object reliably wins over orbit, and the new scale handle feel, are unverified.
+- Not done: the animation, paths, light, camera-blur and render items listed in the previous entry.
+
 ## 2026-12-15 - multiselect, gizmo size/style, Motion Graph label (who: Claude)
 - Branch: `anora-upgrade-2026-12-15` (from `anora-import-objects-ux`). Not merged to trunk.
 - Changed: new `modules/multiselect.js` (tap a second object within 0.9 s, in the viewport or the scene list, to start multiselect; further taps add/remove; one gizmo moves, turns or sizes all; tiny right-edge "✕ Multi" button leaves it; one undo step per drag) and `modules/gizmo-style.js` (right-edge hold-to-grow/shrink ▲ ▼ buttons and a round button opening a card for colour saturation, line width, line length; saved on the device); scene list highlights multiselected rows; the isolate-animate button now reads "Motion Graph". Hooks in `app.js`, `hierarchy-ui.js`, `objects/actions.js`; test `tests/multiselect.test.mjs` and a workflow step.

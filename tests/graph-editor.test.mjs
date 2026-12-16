@@ -178,3 +178,52 @@ test('Regression: nothing may stay covering the viewport or ignore the hidden at
   assert.doesNotMatch(cover, /cover\.hidden/, 'inline display:flex would override the hidden attribute');
   assert.match(html, /\.scene-row\{grid-template-columns:20px minmax\(0,1fr\) 26px 26px!important/, 'scene rows keep room for the drag handle');
 });
+
+test('Jittered blur offsets keep even coverage but differ per frame; unseeded stays evenly spaced', async () => {
+  const { blurOffsets } = await import('../app/src/main/assets/www/modules/render-samples.js');
+  const a = blurOffsets(8, 0.5, 3), b = blurOffsets(8, 0.5, 4);
+  assert.notDeepEqual(a, b);
+  assert.deepEqual(blurOffsets(8, 0.5, 3), a, 'same frame, same pattern');
+  a.forEach((v, i) => { const lo = (i / 8 - 0.5) * 0.5, hi = ((i + 1) / 8 - 0.5) * 0.5; assert.ok(v >= lo && v <= hi, 'inside its own slice'); });
+  assert.equal(blurOffsets(1, 0.5, 9)[0], 0);
+  assert.deepEqual(blurOffsets(3), [-0.25, 0, 0.25]);
+});
+
+test('Linear-light accumulator: black+white blends brighter than the byte average; weight equals repeats', async () => {
+  const { createAccumulator } = await import('../app/src/main/assets/www/modules/render-samples.js');
+  const black = Uint8Array.of(0, 0, 0, 255), white = Uint8Array.of(255, 255, 255, 255);
+  const lin = createAccumulator(4, { linear: true }); lin.add(black); lin.add(white);
+  const out = lin.result(); assert.ok(out[0] > 170 && out[0] < 195, 'about 188, not 128: ' + out[0]); assert.equal(out[3], 255);
+  const plain = createAccumulator(4); plain.add(black); plain.add(white); assert.equal(plain.result()[0], 128);
+  const a = createAccumulator(4, { linear: true }), b = createAccumulator(4, { linear: true });
+  a.add(white, 3); a.add(black); for (let i = 0; i < 3; i++) b.add(white); b.add(black);
+  assert.deepEqual([...a.result()], [...b.result()]);
+  const same = createAccumulator(4, { linear: true }); same.add(Uint8Array.of(77, 120, 200, 255), 5);
+  assert.deepEqual([...same.result()].slice(0, 3).map(v => Math.abs(v)), [77, 120, 200].map((v, i) => [...same.result()][i]));
+  assert.ok(Math.abs(same.result()[0] - 77) <= 1 && Math.abs(same.result()[1] - 120) <= 1 && Math.abs(same.result()[2] - 200) <= 1, 'one colour stays the same colour');
+});
+
+test('Scene signature spots motion and groups still samples', async () => {
+  const { sceneSignature, groupRuns } = await import('../app/src/main/assets/www/modules/render-static.js');
+  const scene = new THREE.Scene(), box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  scene.add(box); scene.updateMatrixWorld(true);
+  const still = sceneSignature(scene); assert.equal(sceneSignature(scene), still);
+  box.position.x = 1; scene.updateMatrixWorld(true); const moved = sceneSignature(scene); assert.notEqual(moved, still);
+  box.material.opacity = 0.5; assert.notEqual(sceneSignature(scene), moved);
+  assert.deepEqual(groupRuns(['a', 'a', 'b', 'b', 'b', 'a']), [{ index: 0, weight: 2 }, { index: 2, weight: 3 }, { index: 5, weight: 1 }]);
+});
+
+test('Render timer adds stage times and reports shares', async () => {
+  const { createRenderTimer } = await import('../app/src/main/assets/www/modules/render-timing.js');
+  let t = 0; const timer = createRenderTimer(() => t);
+  timer.run('draw', () => { t += 300; }); timer.run('readback', () => { t += 100; }); timer.frame(); timer.frame();
+  const r = timer.report(); assert.equal(r.total, 400); assert.equal(r.stages[0].name, 'draw'); assert.equal(r.stages[0].percent, 75);
+  assert.match(timer.text(), /draw 75%/);
+});
+
+test('Regression: Filament readback is used as-is (flipping it made renders upside down)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../app/src/main/assets/www/app.js', import.meta.url), 'utf8');
+  const fn = src.match(/async function captureFilamentCanvas[\s\S]*?\nfunction canvasRgbaBottomUp/)[0];
+  assert.doesNotMatch(fn, /flipRows\(/);
+});

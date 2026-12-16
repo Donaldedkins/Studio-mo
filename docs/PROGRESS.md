@@ -1,5 +1,11 @@
 # Anora 3D progress log
 
+## 2026-12-16 - render pipeline upgrade, timing, Filament orientation (who: Claude)
+- Branch: `anora-upgrade-2026-12-15`. Filament frames were flipped a second time after native readback, so Filament images, sequences and videos came out upside down; the extra flip is removed.
+- MP4 and Filament motion blur now blend in linear light, jitter sample times per frame (no repeating ghost steps), and draw a still moment once instead of once per sample (`render-static.js`, `render-samples.js`).
+- Added per-stage render timing (`render-timing.js`); the MP4 finish message reports total, per-frame time and the slowest stages.
+- Tested: unit tests for jitter, linear blend, still-sample detection and timer. Speed gains are not measured on a phone yet.
+
 ## 2026-12-16 - layout and viewport hotfix, Filament lights (who: Claude)
 - Branch: `anora-upgrade-2026-12-15`. Fixed regressions from the previous build: the render cover ignored its `hidden` attribute (inline `display:flex`) and stayed over the viewport, so the 3D view was black and taps were blocked; scene rows were squeezed by an old 3-column grid override so the drag handle swallowed long-presses; the ▲▼● gizmo buttons now sit under the right pad level with the TRS row; the Timelines button no longer overlaps Play. A global `[hidden]{display:none!important}` guards the rest.
 - Added Filament lights: point, spot and sun lamps are sent to the native renderer (`setLamps` in `FilamentSceneBridge` / `FilamentRenderer`), up to 8 lamps, 2 shadow casters.

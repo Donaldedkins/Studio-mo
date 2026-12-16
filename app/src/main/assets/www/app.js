@@ -42,6 +42,9 @@ import { createGraphEditor } from './modules/anim/graph-editor.js';
 import { attachKeyDrag, moveKeysAt, dimmed } from './modules/anim/keydrag.js';
 import { createTimelinesSheet, listTimelines } from './modules/anim/timelines.js';
 import { SAMPLE_CHOICES, blurOffsets, createAccumulator } from './modules/render-samples.js';
+import { sceneSignature } from './modules/render-static.js';
+import { createRenderTimer } from './modules/render-timing.js';
+const renderTimer = createRenderTimer();
 import { createRenderCover } from './modules/render-cover.js';
 import { createDofPost, wantsDof, bokehAperture } from './modules/dof-post.js';
 import { LAMP_TYPES, COLORS, createLamp, rebuildLamp, packLamp } from './modules/lamps.js';
@@ -1492,8 +1495,9 @@ async function captureFilamentCanvas(width,height) {
   if(raw.length !== sourceWidth*sourceHeight*4) throw new Error('Filament returned an unexpected pixel buffer size.');
   const source = document.createElement('canvas');
   source.width=sourceWidth;source.height=sourceHeight;
-  // Native readback starts at the bottom row; a canvas starts at the top.
-  const upright = new Uint8ClampedArray(flipRows(raw,sourceWidth,sourceHeight).buffer);
+  // On the phone this readback already starts at the top row, like a canvas, so no flip: flipping it made Filament
+  // images, sequences and videos come out upside down.
+  const upright = new Uint8ClampedArray(raw.buffer);
   source.getContext('2d').putImageData(new ImageData(upright,sourceWidth,sourceHeight),0,0);
   const output = document.createElement('canvas');
   output.width=width;output.height=height;
@@ -1526,7 +1530,7 @@ const videoLabel = (range, count, fps) => `frames ${range.from}–${range.to} as
   + (count >= 1800 ? ' (cut off at the 1,800-frame limit)' : '');
 // One output frame from Filament; with motion blur, several sub-frames spread over the shutter are averaged.
 async function captureFilamentFrame(width, height, range, seconds, outFps) {
-  const offsets = renderConfig.motionBlur ? blurOffsets(renderConfig.samples) : [0];
+  const offsets = renderConfig.motionBlur ? blurOffsets(renderConfig.samples, 0.5, Math.round(seconds * outFps)) : [0];
   if (offsets.length === 1) { setTime(seconds); return captureFilamentCanvas(width, height); }
   let acc = null, out = null;
   for (const offset of offsets) {
@@ -1534,7 +1538,7 @@ async function captureFilamentFrame(width, height, range, seconds, outFps) {
     setTime(Math.max(range.from / time.fps, Math.min(range.to / time.fps, seconds + offset / outFps)));
     const canvas = await captureFilamentCanvas(width, height), g = canvas.getContext('2d');
     const data = g.getImageData(0, 0, width, height).data;
-    acc ||= createAccumulator(data.length); out ||= canvas;
+    acc ||= createAccumulator(data.length, { linear: true }); out ||= canvas;
     acc.add(data);
     await new Promise(r => setTimeout(r, 0));
   }
@@ -1704,32 +1708,41 @@ async function exportMp4() {
     started=true;
     const gl=renderer.getContext();
     const pixels=new Uint8Array(width*height*4);
-    const samples=renderConfig.motionBlur?blurOffsets(renderConfig.samples):[0];
-    const accum=createAccumulator(pixels.length),finalPixels=new Uint8ClampedArray(pixels.length);
+    const sampleCount=renderConfig.motionBlur?renderConfig.samples:1;
+    const accum=createAccumulator(pixels.length,{linear:true}),finalPixels=new Uint8ClampedArray(pixels.length);
     const base64=bytesToBase64;
+    renderTimer.reset();
     for(let frame=0;frame<count;frame++){
-      renderCover.check();accum.reset();
+      renderCover.check();accum.reset();renderTimer.frame();
+      const samples=sampleCount>1?blurOffsets(sampleCount,0.5,frame):[0];
+      let lastSig=null,pending=0;
+      const flush=()=>{if(pending)renderTimer.run('blend',()=>accum.add(pixels,pending));pending=0;};
       for(const offset of samples){
         time.t=Math.max(range.from/time.fps,Math.min(range.to/time.fps,outputTime(range,frame,time.fps,fps)+offset/fps));
-        applyTime();
+        renderTimer.run('animate',()=>applyTime());
+        const anyVideo=objects.some(o=>o.video);
+        const sig=anyVideo?null:renderTimer.run('check',()=>sceneSignature(scene));
+        if(sig!==null&&sig===lastSig){pending++;continue;}        // the picture would be identical: draw it once
+        flush();lastSig=sig;
         for(const o of objects) if(o.video?.seeking) await new Promise(resolve=>{
           const done=()=>resolve();o.video.addEventListener('seeked',done,{once:true});setTimeout(done,700);
         });
         objects.forEach(o=>{if(o.video)o.root.material.map.needsUpdate=true;});
-        renderFinalFrame(width,height);
-        gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-        accum.add(pixels);
+        renderTimer.run('draw',()=>renderFinalFrame(width,height));
+        renderTimer.run('readback',()=>gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels));
+        pending=1;
       }
-      accum.result(finalPixels);
+      flush();
+      renderTimer.run('blend',()=>accum.result(finalPixels));
       renderCover.showPixels(finalPixels,width,height);
-      if(!AndroidSaver.addVideoFrame(base64(finalPixels)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
+      if(!renderTimer.run('encode',()=>AndroidSaver.addVideoFrame(base64(finalPixels))))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
       say('Encoding MP4 · '+(frame+1)+' / '+count);
       monitor.progress(frame+1,count);
       await new Promise(resolve=>setTimeout(resolve,0));
     }
     if(!AndroidSaver.finishVideo())throw new Error('MP4 finalization failed.');
     started=false;
-    say('MP4 encoded. Choose a location to save it.');
+    say('MP4 encoded. '+renderTimer.text()+' Choose a location to save it.');
   } catch(e) {
     failed=e;renderCover.markFailed();
     if(started && AndroidSaver.cancelVideo) AndroidSaver.cancelVideo();

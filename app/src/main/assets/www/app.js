@@ -45,6 +45,8 @@ import { SAMPLE_CHOICES, blurOffsets, createAccumulator } from './modules/render
 import { createRenderCover } from './modules/render-cover.js';
 import { createDofPost, wantsDof, bokehAperture } from './modules/dof-post.js';
 import { LAMP_TYPES, COLORS, createLamp, rebuildLamp, packLamp } from './modules/lamps.js';
+import { createLampSync } from './modules/filament-lamps.js';
+import { keyTimes, nextKey, prevKey, firstKey } from './modules/anim/keynav.js';
 import { createPathEditor } from './modules/path-edit.js';
 import { createMotionPathAdapter } from './modules/anim/motion-path-edit.js';
 import { isMaterialChannel, readMaterial, writeMaterial } from './modules/anim/material.js';
@@ -183,7 +185,6 @@ function createLamp_(type,saved){
   if(!saved?.position){made.root.position.x=orbit.target.x;made.root.position.z=orbit.target.z;if(type!=='point')made.root.lookAt(orbit.target.x,0,orbit.target.z);}
   if(saved?.quaternion)made.root.quaternion.fromArray(saved.quaternion);
   const o=add(made.root,'lamp',made.root.name);o.lamp=made.lamp;select(o);ui();
-  if(renderEngineState.selected==='filament')say('Added '+o.name+'. Scene lights show in the Anora Original viewport and renders; Filament uses its own sun.');
   return o;
 }
 function lampPanel(o){
@@ -586,7 +587,8 @@ function groundToMesh() {
 }
 const objectActions = createObjectActions({ scene, camera, orbit, gizmo, objects, state, history, sceneObjects, ground,
   groundSettings: () => groundSettings, applyGround, groundToMesh, select: o => select(o), say, ui: () => ui(),
-  leaveCameraView: () => { if (activeViewportCameraId !== null) exitCameraView(); }, openTimeline: on => setTimelineExpanded(on), addKey: () => addKey(), togglePlay: () => setPlaying(!time.playing),
+  leaveCameraView: () => { if (activeViewportCameraId !== null) exitCameraView(); },
+  toggleVisible: o => toggleVisible(o), enterCameraView: o => cameraView(o), exitCameraView: () => exitCameraView(), inCameraView: o => activeViewportCameraId === o.id, openTimeline: on => setTimelineExpanded(on), addKey: () => addKey(), togglePlay: () => setPlaying(!time.playing),
   toggleGraph: () => { graph.on = !graph.on; ui(); }, transformMode: mode => setTransformMode(mode) });
 multi = createMultiSelect({ scene, gizmo, state, select, history, say, ui: () => ui() });
 createGizmoStyle({ gizmo });
@@ -925,6 +927,17 @@ function syncTimeline() {
 }
 $('play').onclick = () => setPlaying(!time.playing);
 $('scrub').oninput = e => { if (time.playing) setPlaying(false); setTime(e.target.value / time.fps); };
+// Tiny jump buttons: start of timeline, first key, previous key, next key (of the timeline being edited, else of all).
+function jumpTo(t, none) {
+  if (t === null) return say(none);
+  if (time.playing) setPlaying(false);
+  setTime(Math.max(0, Math.min(t, time.frames / time.fps)));
+}
+function navKeys() { const owner = ownerId(); return keyTimes(tracks, owner && tracks[owner] ? owner : null); }
+$('tlStart').onclick = () => jumpTo(0);
+$('tlFirstKey').onclick = () => jumpTo(firstKey(navKeys()), 'No keyframes yet');
+$('tlPrevKey').onclick = () => jumpTo(prevKey(navKeys(), time.t, time.fps), 'No earlier keyframe');
+$('tlNextKey').onclick = () => jumpTo(nextKey(navKeys(), time.t, time.fps), 'No later keyframe');
 $('key').onclick = addKey;
 $('deleteKey').onclick = deleteSelectedTimelineKey;
 $('keyActionEdit').onclick=()=>{if(!selectedTimelineKey)return;graph.on=true;graph.channel=selectedTimelineKey.channel;graph.key=selectedTimelineKey.key;$('keyActions').hidden=true;ui();};
@@ -1336,11 +1349,25 @@ function filamentLiveTick(now) {
   const d = sun.position.clone().normalize().negate();
   const lightKey = [d.x, d.y, d.z, sun.intensity, env.intensity, renderer.toneMappingExposure, sun.color.getHex()].map(v => typeof v === 'number' ? v.toFixed(4) : v).join('|');
   if (lightKey !== live.lightKey) { live.lightKey = lightKey; applySettings(); syncFilamentLight(); }
+  else syncFilamentLamps();
   pushFilamentEnvironment(false);
+}
+// Scene lamps (point / spot / sun) follow the editor into Filament; sent only when one changed.
+const lampSync = createLampSync(json => { if (typeof AndroidFilament.setLamps === 'function') AndroidFilament.setLamps(json); });
+function syncFilamentLamps(force = false) {
+  if (!window.AndroidFilament) return;
+  if (force) lampSync.reset();
+  scene.updateMatrixWorld(true);
+  lampSync.update(objects.filter(o => o.kind === 'lamp' && o.lamp && o.root).map(o => ({
+    id: o.id, type: o.lamp.type, color: o.lamp.color, intensity: o.lamp.intensity, distance: o.lamp.distance, angle: o.lamp.angle,
+    visible: o.root.visible !== false && !objectActions.hides(o),
+    position: o.root.getWorldPosition(new THREE.Vector3()).toArray(),
+    quaternion: o.root.getWorldQuaternion(new THREE.Quaternion()).toArray() })));
 }
 function syncFilamentLight() {
   if (!window.AndroidFilament) return;
   applySettings();
+  syncFilamentLamps(true);
   const d = sun.position.clone().normalize().negate();
   AndroidFilament.setLighting(d.x, d.y, d.z, sun.color.r, sun.color.g, sun.color.b,
     sun.intensity, env.intensity, renderer.toneMappingExposure);
@@ -1457,6 +1484,7 @@ async function captureFilamentCanvas(width,height) {
   const exposure = renderer.toneMappingExposure;
   const d = sun.position.clone().normalize().negate();
   AndroidFilament.setLighting(d.x, d.y, d.z, sun.color.r, sun.color.g, sun.color.b, sun.intensity, env.intensity, exposure);
+  syncFilamentLamps(true);
   const encoded = AndroidFilament.captureFrameBase64();
   if (!encoded) throw new Error('Filament frame readback failed or timed out.');
   // Ask the native side for the real surface size; CSS pixels times DPR can be off by one.

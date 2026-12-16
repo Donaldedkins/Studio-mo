@@ -1,5 +1,11 @@
 # Anora 3D progress log
 
+## 2026-12-16 - lamps in Filament, timeline jump buttons, Hide and camera jump in long-press menu (who: Claude)
+- Branch: `anora-lights-timeline-camera` (from `anora-upgrade-2026-12-15`). Not merged to trunk.
+- Changed: Anora point/spot/sun lamps now render in Filament: `modules/filament-lamps.js` (payload + change detection), `AndroidFilament.setLamps` bridge, `FilamentRenderer.setLamps` (point/spot/directional lights edited in place, max 8, shadows follow the Shadows setting, hidden lamps switch off); the editor's own sun stays. Four tiny timeline buttons (start of timeline, first key, previous key, next key) via `modules/anim/keynav.js`. Long-press object menu gains Hide/Show and, for cameras, Jump into camera view / Exit camera view.
+- Tested: unit tests `tests/filament-lamps.test.mjs`, `tests/keynav.test.mjs`, all existing tests pass. Java NOT compiled here (no Filament jar); CI is its first compile. No phone test: light brightness match against the Original viewport is unverified.
+- Next: phone test; tune lamp intensity if Filament looks brighter/darker than Original.
+
 ## 2026-12-16 - texture-scroll keys and label cleanup (who: Claude)
 - Branch: `anora-upgrade-2026-12-15`. Material key set gains `texu` / `texv` (texture scroll sideways / up) in `anim/material.js` and the channel lists in `app.js`; leftover "graph editor" comments renamed to Motion Graph. This closes the original upgrade list except what Android does not allow (per-app CPU/RAM/GPU slices and stop buttons).
 - Tested: unit tests incl. texture offset; no phone test.

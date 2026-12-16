@@ -60,7 +60,7 @@ jobs:
       - name: Run storage and frame-helper tests
         run: node --experimental-default-type=module --test tests/storage.test.mjs tests/frames.test.mjs
       - name: Run Filament live-sync and UI theme tests
-        run: node --experimental-default-type=module --test tests/filament-live.test.mjs tests/filament-link.test.mjs tests/ui-theme.test.mjs
+        run: node --experimental-default-type=module --test tests/filament-live.test.mjs tests/filament-link.test.mjs tests/ui-theme.test.mjs tests/filament-lamps.test.mjs tests/keynav.test.mjs
       - name: Run Rigging tests
         run: node --experimental-default-type=module --test tests/rig.test.mjs
       - name: Run Rigging module behaviour tests

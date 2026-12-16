@@ -154,6 +154,8 @@ export function createObjectActions(app) {
     const items = [
       back ? { label: '← Back to general', run: exit } : { label: 'Isolate', run: () => isolate(o) },
       ...(back && iso.animate ? [] : [{ label: 'Animate in isolation', run: () => isolate(o, true) }]),
+      ...(o.kind === 'camera' ? [app.inCameraView(o) ? { label: 'Exit camera view', run: () => app.exitCameraView() } : { label: 'Jump into camera view', run: () => app.enterCameraView(o) }] : []),
+      { label: o.root.visible === false ? 'Show' : 'Hide', run: () => app.toggleVisible(o) },
       { label: 'Object properties', run: () => properties(o) },
       { label: 'Delete (hold = instant)', run: () => confirmSheet('Delete ' + o.name + '. Are you sure?', () => remove(o)), hold: () => remove(o) },
     ];

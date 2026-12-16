@@ -293,6 +293,13 @@ public final class FilamentSceneBridge {
                 () -> target.setLighting(dx, dy, dz, r, g, b, power, ambientPower, exposure));
     }
 
+    /** The editor's point, spot and sun lamps as JSON (see FilamentRenderer.setLamps). Cheap enough to call on every change. */
+    @JavascriptInterface
+    public void setLamps(String json) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setLamps(json));
+    }
+
     @JavascriptInterface
     public int getCaptureWidth() { return captureWidth; }
 

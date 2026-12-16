@@ -294,6 +294,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (disposed || enabled == shadowsOn) return;
         shadowsOn = enabled;
         buildSun();
+        applyLampShadows();
     }
 
     private void buildSun() {
@@ -311,6 +312,86 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
                 .direction(sunDir[0], sunDir[1], sunDir[2])
                 .castShadows(shadowsOn)
                 .build(engine, sunEntity);
+    }
+
+    // ---- Scene lamps (Anora point / spot / sun lights). The built-in sun above stays as the editor's own sun. ----
+    private static final int MAX_LAMPS = 8;
+    private static final class Lamp { int entity; String type; }
+    private final java.util.Map<String, Lamp> lamps = new java.util.HashMap<>();
+
+    /**
+     * Follows the editor's lamps. json: [{id,type,x,y,z,dx,dy,dz,r,g,b,intensity,distance,angle}] in world space.
+     * Lamps are edited in place; one is rebuilt only when it is new or changes type.
+     */
+    public void setLamps(String json) {
+        if (disposed || engine == null) return;
+        org.json.JSONArray list;
+        try { list = new org.json.JSONArray(json); } catch (org.json.JSONException error) { return; }
+        LightManager lights = engine.getLightManager();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < list.length() && seen.size() < MAX_LAMPS; i++) {
+            org.json.JSONObject d = list.optJSONObject(i);
+            if (d == null) continue;
+            String id = d.optString("id"), type = d.optString("type", "point");
+            seen.add(id);
+            Lamp lamp = lamps.get(id);
+            if (lamp != null && !lamp.type.equals(type)) { removeLamp(id); lamp = null; }
+            if (lamp == null) {
+                lamp = new Lamp();
+                lamp.type = type;
+                lamp.entity = EntityManager.get().create();
+                LightManager.Type kind = "sun".equals(type) ? LightManager.Type.DIRECTIONAL
+                        : "spot".equals(type) ? LightManager.Type.FOCUSED_SPOT : LightManager.Type.POINT;
+                LightManager.Builder builder = new LightManager.Builder(kind).castShadows(shadowsOn && !"point".equals(type));
+                if ("sun".equals(type)) {
+                    LightManager.ShadowOptions shadows = new LightManager.ShadowOptions();
+                    shadows.mapSize = shadowMapSize; shadows.shadowCascades = 1; shadows.shadowFar = 40f;
+                    builder.shadowOptions(shadows).direction(0f, -1f, 0f).intensity(1f);
+                } else {
+                    builder.position(0f, 0f, 0f).direction(0f, -1f, 0f).intensityCandela(1f).falloff(200f);
+                    if ("spot".equals(type)) builder.spotLightCone(0.3f, 0.6f);
+                }
+                builder.build(engine, lamp.entity);
+                scene.addEntity(lamp.entity);
+                lamps.put(id, lamp);
+            }
+            int light = lights.getInstance(lamp.entity);
+            float r = (float) d.optDouble("r", 1), g = (float) d.optDouble("g", 1), b = (float) d.optDouble("b", 1);
+            float power = (float) Math.max(0.0, d.optDouble("intensity", 1));
+            lights.setColor(light, r, g, b);
+            lights.setDirection(light, (float) d.optDouble("dx", 0), (float) d.optDouble("dy", -1), (float) d.optDouble("dz", 0));
+            if ("sun".equals(type)) {
+                lights.setIntensity(light, power);
+            } else {
+                lights.setPosition(light, (float) d.optDouble("x", 0), (float) d.optDouble("y", 0), (float) d.optDouble("z", 0));
+                lights.setIntensityCandela(light, power);
+                double reach = d.optDouble("distance", 0);
+                lights.setFalloff(light, reach > 0 ? (float) reach : 200f);
+                if ("spot".equals(type)) {
+                    float outer = (float) Math.min(Math.toRadians(89), Math.max(0.05, Math.toRadians(d.optDouble("angle", 35))));
+                    lights.setSpotLightCone(light, outer * 0.7f, outer);
+                }
+            }
+        }
+        for (String id : new java.util.ArrayList<>(lamps.keySet())) if (!seen.contains(id)) removeLamp(id);
+    }
+
+    private void removeLamp(String id) {
+        Lamp lamp = lamps.remove(id);
+        if (lamp == null) return;
+        scene.removeEntity(lamp.entity);
+        engine.getLightManager().destroy(lamp.entity);
+        engine.destroyEntity(lamp.entity);
+        EntityManager.get().destroy(lamp.entity);
+    }
+
+    private void applyLampShadows() {
+        LightManager lights = engine.getLightManager();
+        for (Lamp lamp : lamps.values()) {
+            if ("point".equals(lamp.type)) continue;
+            int light = lights.getInstance(lamp.entity);
+            if (light != 0) lights.setShadowCaster(light, shadowsOn);
+        }
     }
 
     public void setBackground(double r, double g, double b) {
@@ -782,6 +863,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (assetLoader != null) assetLoader.destroy();
         if (materialProvider != null) { materialProvider.destroyMaterials(); materialProvider.destroy(); }
         if (engine != null) {
+            for (String id : new java.util.ArrayList<>(lamps.keySet())) removeLamp(id);
             if (skybox != null) engine.destroySkybox(skybox);
             if (skyTexture != null) engine.destroyTexture(skyTexture);
             if (ambient != null) engine.destroyIndirectLight(ambient);

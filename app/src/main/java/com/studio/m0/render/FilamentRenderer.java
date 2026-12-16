@@ -311,7 +311,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         com.google.android.filament.ColorGrading.Builder cg = new com.google.android.filament.ColorGrading.Builder();
         if ("linear".equals(tone)) cg.toneMapper(new com.google.android.filament.ToneMapper.Linear());
         else if ("filmic".equals(tone)) cg.toneMapper(new com.google.android.filament.ToneMapper.Filmic());
-        else if ("neutral".equals(tone)) cg.toneMapper(new com.google.android.filament.ToneMapper.PBRNeutral());
+        else if ("neutral".equals(tone)) cg.toneMapper(new com.google.android.filament.ToneMapper.Generic());
         else cg.toneMapper(new com.google.android.filament.ToneMapper.ACESLegacy());
         com.google.android.filament.ColorGrading next = cg.build(engine);
         filamentView.setColorGrading(next);
@@ -335,7 +335,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
 
         com.google.android.filament.View.DynamicResolutionOptions dyn = new com.google.android.filament.View.DynamicResolutionOptions();
         dyn.enabled = dynamicResolution;
-        dyn.minScale = new float[]{0.6f, 0.6f};
+        dyn.minScale = 0.6f;
         dyn.homogeneousScaling = true;
         filamentView.setDynamicResolutionOptions(dyn);
     }

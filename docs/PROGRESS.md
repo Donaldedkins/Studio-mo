@@ -4,7 +4,7 @@
 - Branch: `anora-filament-realism-2026-12-16` (from `anora-upgrade-2026-12-15`). Not merged to trunk.
 - Changed: `FilamentRenderer.setLook` / `setHdriLighting` and matching `FilamentSceneBridge` methods: tone mapper (ACES, Filmic, Neutral, Linear), bloom, MSAA 0/2/4, FXAA, AO quality, soft shadows (DPCF), dynamic resolution, and HDRI lighting on/off with a flat ambient fallback. New `modules/filament-look.js` (presets Fast, Balanced, Realistic, Max, Custom; first-run default from `navigator.deviceMemory`) and a "Realism look" + "Lighting" section in the Render panel (every value stays manual). Test `tests/filament-look.test.mjs` is added to the workflow; one source-text check in `tests/render-engine.test.mjs` now accepts `effectiveIbl()`.
 - Why: owner asked for Filament renders closer to the official glTF viewer, with manual controls and presets, and HDRI that can be turned off while light objects keep working.
-- Tested: all unit tests pass locally. Java is NOT compiled here (no Filament jar offline); the CI build is the first compile. Possible compile risks in Filament 1.56: `ToneMapper.PBRNeutral`, `View.ShadowType.DPCF`.
+- Tested: all unit tests pass locally. Java is NOT compiled here (no Filament jar offline); the CI build is the first compile. First CI compile failed on `ToneMapper.PBRNeutral` (missing in 1.56, now `ToneMapper.Generic` for "neutral") and `minScale` (float, not float[]); both fixed.
 - Not done: no on-phone check of speed or looks; scene lamps still do not appear in Filament beyond the existing lamp support.
 - Next: install the CI APK, try each preset on the S8+, report fps and looks.
 

@@ -57,7 +57,8 @@ test('Filament exports preserve renderer selection and refuse unsupported specia
   assert.match(app, /exportFilamentSequence/);
   assert.match(app, /exportFilamentMp4/);
   assert.match(app, /Shadow-catcher export is not yet supported by Filament/);
-  assert.match(app, /Filament motion-blur MP4 is not yet supported/);
+  assert.doesNotMatch(app, /Filament motion-blur MP4 is not yet supported/, 'Filament now blurs motion by averaging sub-frames');
+  assert.match(app, /captureFilamentFrame/);
 });
 
 

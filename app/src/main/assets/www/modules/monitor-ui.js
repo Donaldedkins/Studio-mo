@@ -21,13 +21,17 @@ const CSS = `
  * probe() returns the page's readings: { scene, tab, dof, shadows, quality, glLost, busy, engine, unsavedMinutes }.
  * device() returns the Android readings, or null in a plain browser.
  */
-export function createMonitor({ host, probe, device, enabled }) {
+export function createMonitor({ host, probe, device, enabled, renderActions = null }) {
   document.head.append(Object.assign(document.createElement('style'), { textContent: CSS }));
   const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
   const pill = make('button', { className: 'pill', title: 'Device, scene and health details' });
   const hint = make('div', { className: 'hint', hidden: true });
   const card = make('div', { className: 'card', hidden: true });
-  host.replaceChildren(pill, hint, card);
+  const controls = make('div', { className: 'render-actions' });
+  controls.style.cssText = 'display:flex;gap:6px;margin:4px 0';
+  controls.hidden = true;
+  host.replaceChildren(pill, controls, hint, card);
+  let donutTab = 'ram';
 
   const history = [], advise = createAdvisor();
   let frames = 0, since = performance.now(), hintTimer, render = null, last = { issues: [], sample: null };
@@ -70,6 +74,59 @@ export function createMonitor({ host, probe, device, enabled }) {
     paint();
   }
 
+  const PIE = { anora: '#b4f06a', other: '#ff8f5a', free: '#4fd8ff', rest: '#6f7f93' };
+  /** Slices are [label, value, colour]; returns an SVG donut and its legend. */
+  function donut(slices, centre) {
+    const total = slices.reduce((n, x) => n + Math.max(0, x[1]), 0) || 1, r = 38, c = 2 * Math.PI * r;
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100'); svg.style.cssText = 'width:96px;height:96px;flex:none';
+    let offset = 0;
+    for (const [, v, colour] of slices) {
+      const len = Math.max(0, v) / total * c, ring = document.createElementNS(NS, 'circle');
+      for (const [k, val] of [['cx', 50], ['cy', 50], ['r', r], ['fill', 'none'], ['stroke', colour], ['stroke-width', 14], ['stroke-dasharray', len + ' ' + (c - len)], ['stroke-dashoffset', -offset], ['transform', 'rotate(-90 50 50)']]) ring.setAttribute(k, val);
+      svg.append(ring); offset += len;
+    }
+    const t = document.createElementNS(NS, 'text'); t.textContent = centre; t.setAttribute('x', 50); t.setAttribute('y', 55); t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', '#e6edf5'); t.setAttribute('font-size', 15);
+    svg.append(t);
+    const legend = make('div', {}); legend.style.cssText = 'flex:1;min-width:0;font-size:10px';
+    for (const [label, v, colour] of slices) {
+      const line = make('div', {}); line.style.cssText = 'display:flex;align-items:center;gap:5px;margin:2px 0';
+      const dot = make('span', {}); dot.style.cssText = 'width:9px;height:9px;border-radius:2px;flex:none;background:' + colour;
+      const text = make('span', { textContent: label + ' · ' + Math.round(Math.max(0, v) / total * 100) + '%' }); text.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      line.append(dot, text); legend.append(line);
+    }
+    const wrap = make('div', {}); wrap.style.cssText = 'display:flex;gap:8px;align-items:center;margin:4px 0'; wrap.append(svg, legend);
+    return { wrap, legend };
+  }
+  function hardware(s) {
+    card.append(make('b', { textContent: 'Hardware use' }));
+    const tabs = make('div', {}); tabs.style.cssText = 'display:flex;gap:4px;margin:3px 0';
+    for (const [id, name] of [['ram', 'RAM'], ['cpu', 'CPU'], ['battery', 'Battery'], ['gpu', 'GPU']]) {
+      const b = make('button', { textContent: name, className: id === donutTab ? 'on' : '' }); b.style.cssText = 'flex:1;padding:3px;font-size:10px';
+      b.onclick = e => { e.stopPropagation(); donutTab = id; paint(); }; tabs.append(b);
+    }
+    card.append(tabs);
+    if (donutTab === 'ram') {
+      if (!Number.isFinite(s.totalMB) || !Number.isFinite(s.availMB)) return card.append(make('div', { textContent: 'RAM is read only inside the Android app.' }));
+      const app = Number.isFinite(s.appMB) ? s.appMB : 0, other = Math.max(0, s.totalMB - s.availMB - app);
+      const d = donut([['Anora ' + gb(app), app, PIE.anora], ['Other apps + system ' + gb(other), other, PIE.other], ['Free ' + gb(s.availMB), s.availMB, PIE.free]], Math.round((s.totalMB - s.availMB) / s.totalMB * 100) + '%');
+      card.append(d.wrap);
+      if (other > s.totalMB * 0.45) card.append(make('div', { textContent: 'Other apps hold a lot of RAM. Close some from the Recents screen so Anora keeps priority.' }));
+      else card.append(make('div', { textContent: 'Android does not let one app see which other apps use how much, so they are shown together.' }));
+    } else if (donutTab === 'cpu') {
+      if (!Number.isFinite(s.cpu)) return card.append(make('div', { textContent: 'CPU is read only inside the Android app.' }));
+      const mine = Math.max(0, Math.min(100, s.cpu));
+      card.append(donut([['Anora ' + mine + '%', mine, PIE.anora], ['Everything else / idle', 100 - mine, PIE.rest]], mine + '%').wrap);
+      card.append(make('div', { textContent: 'Android hides other apps’ CPU use from apps, so only Anora’s share is exact.' }));
+    } else if (donutTab === 'battery') {
+      if (!Number.isFinite(s.battery)) return card.append(make('div', { textContent: 'Battery is read only inside the Android app.' }));
+      card.append(donut([['Charge' + (s.charging ? ' (charging)' : ''), s.battery, s.battery > 20 ? PIE.anora : PIE.other], ['Used', 100 - s.battery, PIE.rest]], s.battery + '%').wrap);
+      if (Number.isFinite(s.tempC)) card.append(make('div', { textContent: 'Battery temperature ' + s.tempC.toFixed(1) + ' °C' }));
+    } else {
+      card.append(make('div', { textContent: 'Android does not let apps read GPU load, so there is no GPU chart. Frame time under Viewport is the best sign of GPU strain.' }));
+    }
+  }
+
   function paint() {
     const s = last.sample;
     if (!s || host.hidden) return;
@@ -83,6 +140,15 @@ export function createMonitor({ host, probe, device, enabled }) {
     const word = make('strong', { textContent: level });
     word.style.color = COLOURS[level];
     pill.replaceChildren(dot, word, ' · ' + head + extra);
+    controls.hidden = !render || !renderActions;
+    if (render && renderActions) {
+      const conceal = make('button', { textContent: renderActions.concealed() ? 'Show render' : 'Conceal render' });
+      conceal.onclick = e => { e.stopPropagation(); renderActions.conceal(); paint(); };
+      const stop = make('button', { textContent: 'Cancel render' });
+      stop.onclick = e => { e.stopPropagation(); renderActions.cancel(); };
+      for (const b of [conceal, stop]) b.style.cssText = 'flex:1;padding:6px 8px;font-size:11px';
+      controls.replaceChildren(conceal, stop);
+    }
     if (card.hidden) return;
 
     const scroll = card.scrollTop;
@@ -101,6 +167,7 @@ export function createMonitor({ host, probe, device, enabled }) {
       line.style.color = COLOURS[issue.level];
       card.append(line);
     }
+    hardware(s);
     section('Device');
     row('Model', s.model);
     row('Anora memory', Number.isFinite(s.appMB) ? gb(s.appMB) : undefined);

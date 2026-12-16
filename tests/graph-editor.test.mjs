@@ -133,3 +133,17 @@ test('lamps: point, spot and sun build the right light, rebuild after edits, and
     const saved = packLamp({ lamp }); assert.equal(createLamp(type, saved).lamp.intensity, 7);
   }
 });
+
+import { blurOffsets, createAccumulator, SAMPLE_CHOICES, MAX_SAMPLES } from '../app/src/main/assets/www/modules/render-samples.js';
+test('blur samples: up to 15, centred on the frame, evenly spread over the shutter', () => {
+  assert.deepEqual(blurOffsets(1), [0]);
+  assert.deepEqual(blurOffsets(3), [-0.25, 0, 0.25], 'same as the old 3-sample blur');
+  assert.equal(blurOffsets(15).length, 15); assert.equal(blurOffsets(99).length, MAX_SAMPLES);
+  assert.ok(SAMPLE_CHOICES.includes(10) && SAMPLE_CHOICES.includes(15));
+  const o = blurOffsets(10); assert.ok(Math.abs(o[0] + o[9]) < 1e-12 && Math.abs(o[9] - 0.25) < 1e-12);
+});
+test('accumulator averages exactly, rounds, and resets', () => {
+  const a = createAccumulator(4); a.add([0, 255, 10, 11]); a.add([255, 255, 11, 12]); a.add([255, 0, 11, 11]);
+  assert.deepEqual([...a.result()], [170, 170, 11, 11]);
+  a.reset(); a.add([5, 5, 5, 5]); assert.deepEqual([...a.result()], [5, 5, 5, 5]);
+});

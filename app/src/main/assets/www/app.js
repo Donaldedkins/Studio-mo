@@ -41,6 +41,8 @@ import { createFreeDrag } from './modules/free-drag.js';
 import { createGraphEditor } from './modules/anim/graph-editor.js';
 import { attachKeyDrag, moveKeysAt, dimmed } from './modules/anim/keydrag.js';
 import { createTimelinesSheet, listTimelines } from './modules/anim/timelines.js';
+import { SAMPLE_CHOICES, blurOffsets, createAccumulator } from './modules/render-samples.js';
+import { createRenderCover } from './modules/render-cover.js';
 import { createDofPost, wantsDof, bokehAperture } from './modules/dof-post.js';
 import { LAMP_TYPES, COLORS, createLamp, rebuildLamp, packLamp } from './modules/lamps.js';
 import { createPathEditor } from './modules/path-edit.js';
@@ -242,7 +244,7 @@ const cam = { focal: 35, iso: 100, shutter: 60, f: 2.8, dof: false, focus: 5 };
 const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
 const prefs = Object.assign({quality:'balanced', shadows:true, resolution:'0.8', diagnostics:true, remember:true}, (()=>{try{return JSON.parse(localStorage.getItem('anora.v04.preferences')||'{}')}catch{return {}}})());
 const time = { t: 0, fps: 24, frames: 120, playing: false };
-const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, shadowCatcher: false, range: { from: null, to: null } };
+const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, samples: 4, shadowCatcher: false, range: { from: null, to: null } };
 // Always start on the known-good renderer. Native Filament requires an explicit in-session selection.
 const renderEngineState = { selected: 'original' };
 
@@ -1422,6 +1424,7 @@ function resize(w, h, ratio) {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
+const renderCover = createRenderCover({ view: $('view'), canvas: renderer.domElement });
 const screenSize = () => {
   const box = $('view').getBoundingClientRect();
   resize(Math.max(1, box.width), Math.max(1, box.height), Math.min(devicePixelRatio, 1.5));
@@ -1495,15 +1498,34 @@ const sequenceLabel = (range, count) => count < range.frames
   : `frames ${range.from}–${range.to} (${count} images)`;
 const videoLabel = (range, count, fps) => `frames ${range.from}–${range.to} as ${count} video frames, ${(count / fps).toFixed(1)} s at ${fps} FPS`
   + (count >= 1800 ? ' (cut off at the 1,800-frame limit)' : '');
+// One output frame from Filament; with motion blur, several sub-frames spread over the shutter are averaged.
+async function captureFilamentFrame(width, height, range, seconds, outFps) {
+  const offsets = renderConfig.motionBlur ? blurOffsets(renderConfig.samples) : [0];
+  if (offsets.length === 1) { setTime(seconds); return captureFilamentCanvas(width, height); }
+  let acc = null, out = null;
+  for (const offset of offsets) {
+    renderCover.check();
+    setTime(Math.max(range.from / time.fps, Math.min(range.to / time.fps, seconds + offset / outFps)));
+    const canvas = await captureFilamentCanvas(width, height), g = canvas.getContext('2d');
+    const data = g.getImageData(0, 0, width, height).data;
+    acc ||= createAccumulator(data.length); out ||= canvas;
+    acc.add(data);
+    await new Promise(r => setTimeout(r, 0));
+  }
+  const final = new ImageData(acc.result(), width, height);
+  out.getContext('2d').putImageData(final, 0, 0);
+  return out;
+}
 async function exportFilamentSequence() {
   const range=resolveRange(renderConfig.range,time.frames),count=Math.min(range.frames,240);
   if(await ask(`Render ${sequenceLabel(range,count)} at 1280×720 using Google Filament?`,['Render','Cancel'])!=='Render')return;
-  setPlaying(false);busy=true;hideHelpers();
+  setPlaying(false);busy=true;hideHelpers();renderCover.begin();
   const files={},old=time.t;
   try {
     for(let i=0;i<count;i++){
-      setTime((range.from+i)/time.fps);
-      const canvas=await captureFilamentCanvas(1280,720);
+      renderCover.check();
+      const canvas=await captureFilamentFrame(1280,720,range,(range.from+i)/time.fps,time.fps);
+      renderCover.showCanvas(canvas);
       monitor.progress(i+1,count);
       files['frame_'+String(range.from+i).padStart(4,'0')+'.png']=new Uint8Array(await (await canvasBlob(canvas)).arrayBuffer());
       say('Filament rendering '+(i+1)+' / '+count);
@@ -1511,27 +1533,27 @@ async function exportFilamentSequence() {
     }
     await saveBlob(new Blob([zipSync(files,{level:0})],{type:'application/zip'}),'frames.zip');
   } catch(error) { say('Filament sequence export failed: '+error.message); }
-  finally { setTime(old);syncFilamentCamera();showHelpers();busy=false;monitor.progress(); }
+  finally { renderCover.end();setTime(old);syncFilamentCamera();showHelpers();busy=false;monitor.progress(); }
 }
 async function exportFilamentMp4() {
   if(!window.AndroidSaver||typeof AndroidSaver.startVideo!=='function')return say('MP4 export requires the Anora Android video encoder.');
   if(renderConfig.shadowCatcher)return say('Filament shadow-catcher MP4 is not yet supported; disable Shadow catcher. No fallback renderer will be used.');
-  if(renderConfig.motionBlur)return say('Filament motion-blur MP4 is not yet supported. Disable Motion blur to render with Filament.');
   const [width,height]=renderConfig.size.split('x').map(Number);
   const fps=Math.max(1,Math.min(60,Number(renderConfig.fps)||30));
   const range=resolveRange(renderConfig.range,time.frames),count=exportFrameCount(range.frames,time.fps,fps);
   if(!renderCameraObject())return say('Add a camera before rendering MP4.');
   if(await ask(`Render ${videoLabel(range,count,fps)} at ${width}×${height} with Google Filament?`,['Render MP4','Cancel'])!=='Render MP4')return;
-  setPlaying(false);busy=true;hideHelpers();
+  setPlaying(false);busy=true;hideHelpers();renderCover.begin();
   const old=time.t;let started=false,failed=null;
   try {
     const bitrate=Math.max(1800000,Math.min(12000000,Math.round(width*height*fps*0.09)));
     if(!AndroidSaver.startVideo(width,height,fps,bitrate))throw new Error('Android could not start the MP4 encoder.');
     started=true;
     for(let frame=0;frame<count;frame++){
-      setTime(outputTime(range,frame,time.fps,fps));
+      renderCover.check();
       monitor.progress(frame+1,count);
-      const canvas=await captureFilamentCanvas(width,height);
+      const canvas=await captureFilamentFrame(width,height,range,outputTime(range,frame,time.fps,fps),fps);
+      renderCover.showCanvas(canvas);
       if(!AndroidSaver.addVideoFrame(canvasRgbaBottomUp(canvas)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
       say('Filament MP4 · '+(frame+1)+' / '+count);
       await new Promise(resolve=>setTimeout(resolve,0));
@@ -1543,7 +1565,7 @@ async function exportFilamentMp4() {
     if(started&&AndroidSaver.cancelVideo)AndroidSaver.cancelVideo();
     say('Filament MP4 export failed: '+error.message);
   } finally {
-    setTime(old);syncFilamentCamera();showHelpers();busy=false;monitor.progress();
+    renderCover.end();setTime(old);syncFilamentCamera();showHelpers();busy=false;monitor.progress();
   }
   if(!failed)say('Filament MP4 ready. Save it using the Android file picker.');
 }
@@ -1599,10 +1621,12 @@ async function exportSequence() {
   setPlaying(false);
   busy = true;
   hideHelpers();
+  renderCover.begin();
   const files = {}, old = time.t;
   try {
     resize(1280, 720, 1);
     for (let i = 0; i < count; i++) {
+      renderCover.check();
       setTime((range.from + i) / time.fps);
       await Promise.all(objects.filter(o => o.video?.seeking).map(o => new Promise(r => {
         o.video.addEventListener('seeked', r, { once: true });
@@ -1610,6 +1634,7 @@ async function exportSequence() {
       })));
       objects.forEach(o => { if (o.video) o.root.material.map.needsUpdate = true; });
       renderFinalFrame(1280,720);
+      renderCover.showCanvas(renderer.domElement);
       const blob=await new Promise(r=>renderer.domElement.toBlob(r,'image/png'));
       if(!blob)throw new Error('PNG encoding failed on frame '+(i+1));
       files['frame_' + String(range.from + i).padStart(4, '0') + '.png'] = new Uint8Array(await blob.arrayBuffer());
@@ -1619,7 +1644,7 @@ async function exportSequence() {
     }
     await saveBlob(new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), 'frames.zip');
   } catch(error) { say('Sequence export failed: '+error.message); }
-  finally { setTime(old);showHelpers();busy=false;monitor.progress(); }
+  finally { renderCover.end();setTime(old);showHelpers();busy=false;monitor.progress(); }
 }
 async function exportMp4() {
   if (renderEngineState.selected === 'filament') return exportFilamentMp4();
@@ -1634,6 +1659,7 @@ async function exportMp4() {
   setPlaying(false);
   busy=true;
   hideHelpers();
+  renderCover.begin();
   const oldTime=time.t, oldPixelRatio=renderer.getPixelRatio(), oldSize=renderer.getSize(new THREE.Vector2());
   const oldBackground=scene.background, oldClearAlpha=renderer.getClearAlpha(), oldClearColor=renderer.getClearColor(new THREE.Color()).clone();
   const shadowRestore=[];
@@ -1652,10 +1678,11 @@ async function exportMp4() {
     started=true;
     const gl=renderer.getContext();
     const pixels=new Uint8Array(width*height*4);
-    const samples=renderConfig.motionBlur?[-0.25,0,0.25]:[0];
+    const samples=renderConfig.motionBlur?blurOffsets(renderConfig.samples):[0];
+    const accum=createAccumulator(pixels.length),finalPixels=new Uint8ClampedArray(pixels.length);
     const base64=bytesToBase64;
     for(let frame=0;frame<count;frame++){
-      const accum=new Float32Array(pixels.length);
+      renderCover.check();accum.reset();
       for(const offset of samples){
         time.t=Math.max(range.from/time.fps,Math.min(range.to/time.fps,outputTime(range,frame,time.fps,fps)+offset/fps));
         applyTime();
@@ -1665,10 +1692,10 @@ async function exportMp4() {
         objects.forEach(o=>{if(o.video)o.root.material.map.needsUpdate=true;});
         renderFinalFrame(width,height);
         gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-        for(let p=0;p<pixels.length;p++)accum[p]+=pixels[p]/samples.length;
+        accum.add(pixels);
       }
-      const finalPixels=new Uint8Array(pixels.length);
-      for(let p=0;p<finalPixels.length;p++)finalPixels[p]=Math.max(0,Math.min(255,Math.round(accum[p])));
+      accum.result(finalPixels);
+      renderCover.showPixels(finalPixels,width,height);
       if(!AndroidSaver.addVideoFrame(base64(finalPixels)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
       say('Encoding MP4 · '+(frame+1)+' / '+count);
       monitor.progress(frame+1,count);
@@ -1687,6 +1714,7 @@ async function exportMp4() {
     if(renderConfig.shadowCatcher){ground.material=groundMat;scene.background=oldBackground;renderer.setClearColor(oldClearColor,oldClearAlpha);}
     renderer.setPixelRatio(oldPixelRatio);
     renderer.setSize(oldSize.x,oldSize.y,false);
+    renderCover.end();
     showHelpers();
     busy=false;
     monitor.progress();
@@ -2062,7 +2090,8 @@ const pages = {
     title('Video output · MP4');
     note('Frame rate');panel.append(choose([[12,'12 FPS'],[24,'24 FPS'],[25,'25 FPS'],[30,'30 FPS'],[48,'48 FPS'],[60,'60 FPS']],renderConfig.fps,v=>renderConfig.fps=Number(v)));
     note('Output aspect ratio / resolution');panel.append(choose([['1280x720','16:9 · 720p'],['1920x1080','16:9 · 1080p'],['720x1280','9:16 · 720p'],['1080x1080','1:1 · 1080'],['960x720','4:3 · 720p']],renderConfig.size,v=>renderConfig.size=v));
-    toggle('Motion blur (3 temporal samples)',renderConfig,'motionBlur');
+    toggle('Motion blur',renderConfig,'motionBlur');
+    if(renderConfig.motionBlur){note('Blur samples per frame (more = smoother, slower)');panel.append(choose(SAMPLE_CHOICES.map(n=>[n,n+' samples']),renderConfig.samples,v=>renderConfig.samples=Number(v)));}
     toggle('Shadow catcher output',renderConfig,'shadowCatcher');
     note('Light catcher: not yet supported by Anora’s current WebGL render pipeline. It is intentionally not exposed as a working control.');
     button('Render animation · MP4',exportMp4,true);
@@ -2390,7 +2419,7 @@ function monitorReadings() {
     unsavedMinutes: unsavedSince === null ? 0 : (performance.now() - unsavedSince) / 60000,
   };
 }
-const monitor = createMonitor({ host: $('stats'), probe: monitorReadings, device: deviceReadings,
+const monitor = createMonitor({ host: $('stats'), renderActions: { conceal: () => renderCover.toggleConceal(), concealed: () => renderCover.isConcealed(), cancel: () => { renderCover.cancel(); say('Cancelling render…'); } }, probe: monitorReadings, device: deviceReadings,
   enabled: () => !!prefs.diagnostics && !state.home });
 
 // ---------- start ----------

@@ -151,3 +151,30 @@ test('accumulator averages exactly, rounds, and resets', () => {
   assert.deepEqual([...a.result()], [170, 170, 11, 11]);
   a.reset(); a.add([5, 5, 5, 5]); assert.deepEqual([...a.result()], [5, 5, 5, 5]);
 });
+
+test('Filament lamp payload: world position, aim direction, linear colour, hidden lamps skipped', async () => {
+  const { readFileSync } = await import('node:fs');
+  const THREE = await import('../app/src/main/assets/www/lib/three.module.js');
+  const src = readFileSync(new URL('../app/src/main/assets/www/app.js', import.meta.url), 'utf8');
+  const body = src.match(/function filamentLampsJson\(\) \{[\s\S]*?\n\}\n/)[0];
+  const make = (type, visible) => { const root = new THREE.Group(); root.position.set(1, 2, 3); root.rotation.y = Math.PI / 2; root.visible = visible; return { kind: 'lamp', root, lamp: { type, color: 0xffffff, intensity: 40, distance: 0, angle: 35 } }; };
+  const objects = [make('spot', true), make('point', false), { kind: 'model', root: new THREE.Group() }];
+  const run = new Function('THREE', 'objects', body + '; return filamentLampsJson();');
+  const list = JSON.parse(run(THREE, objects));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].t, 'spot');
+  assert.deepEqual(list[0].p, [1, 2, 3]);
+  assert.ok(Math.abs(list[0].d[0] + 1) < 1e-3 && Math.abs(list[0].d[2]) < 1e-3, 'a lamp turned 90 degrees about Y aims along -X');
+  assert.deepEqual(list[0].c, [1, 1, 1]);
+  assert.equal(run(THREE, []), '');
+});
+
+test('Regression: nothing may stay covering the viewport or ignore the hidden attribute', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../app/src/main/assets/www/index.html', import.meta.url), 'utf8');
+  const cover = readFileSync(new URL('../app/src/main/assets/www/modules/render-cover.js', import.meta.url), 'utf8');
+  assert.match(html, /\[hidden\]\{display:none!important\}/);
+  assert.match(cover, /display:none;/, 'the render cover starts hidden');
+  assert.doesNotMatch(cover, /cover\.hidden/, 'inline display:flex would override the hidden attribute');
+  assert.match(html, /\.scene-row\{grid-template-columns:20px minmax\(0,1fr\) 26px 26px!important/, 'scene rows keep room for the drag handle');
+});

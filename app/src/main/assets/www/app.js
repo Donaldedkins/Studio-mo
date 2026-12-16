@@ -183,7 +183,7 @@ function createLamp_(type,saved){
   if(!saved?.position){made.root.position.x=orbit.target.x;made.root.position.z=orbit.target.z;if(type!=='point')made.root.lookAt(orbit.target.x,0,orbit.target.z);}
   if(saved?.quaternion)made.root.quaternion.fromArray(saved.quaternion);
   const o=add(made.root,'lamp',made.root.name);o.lamp=made.lamp;select(o);ui();
-  if(renderEngineState.selected==='filament')say('Added '+o.name+'. Scene lights show in the Anora Original viewport and renders; Filament uses its own sun.');
+  if(renderEngineState.selected==='filament')say('Added '+o.name+'. Lights are shared with Filament too.');
   return o;
 }
 function lampPanel(o){
@@ -948,7 +948,7 @@ const graphEditor=createGraphEditor({
     return {tracks:tracks[ownerId()]||{},channel:graph.channel,key,channels:keyGroups[keyTarget]?.[activeKeyGroup]||[],label:graph.channel+' · frame '+Math.round(key.t*time.fps)};
   }});
 const timelinesSheet=createTimelinesSheet({
-  anchor:$('play'),fps:()=>time.fps,
+  anchor:$('deleteKey'),fps:()=>time.fps,
   rows:()=>listTimelines(tracks,objects),
   currentOwner:()=>ownerId(),
   choose:r=>{
@@ -1336,10 +1336,34 @@ function filamentLiveTick(now) {
   const d = sun.position.clone().normalize().negate();
   const lightKey = [d.x, d.y, d.z, sun.intensity, env.intensity, renderer.toneMappingExposure, sun.color.getHex()].map(v => typeof v === 'number' ? v.toFixed(4) : v).join('|');
   if (lightKey !== live.lightKey) { live.lightKey = lightKey; applySettings(); syncFilamentLight(); }
+  pushFilamentLamps(false);
   pushFilamentEnvironment(false);
+}
+/** The editor's lamps as plain numbers for Filament (world position, aim direction, linear colour). */
+function filamentLampsJson() {
+  const out = [], pos = new THREE.Vector3(), quat = new THREE.Quaternion(), dir = new THREE.Vector3(), col = new THREE.Color();
+  for (const o of objects) {
+    if (o.kind !== 'lamp' || !o.root.visible) continue;
+    o.root.updateWorldMatrix(true, false);
+    o.root.getWorldPosition(pos); o.root.getWorldQuaternion(quat);
+    dir.set(0, 0, -1).applyQuaternion(quat);
+    col.set(o.lamp.color);
+    const f = n => Math.round(n * 1e4) / 1e4;
+    out.push({ t: o.lamp.type, p: [f(pos.x), f(pos.y), f(pos.z)], d: [f(dir.x), f(dir.y), f(dir.z)], c: [f(col.r), f(col.g), f(col.b)],
+      i: f(o.lamp.intensity), r: f(o.lamp.distance || 0), a: f(o.lamp.angle || 35) });
+  }
+  return out.length ? JSON.stringify(out) : '';
+}
+function pushFilamentLamps(force) {
+  if (!window.AndroidFilament || typeof AndroidFilament.setLamps !== 'function') return;
+  const json = filamentLampsJson() + '|' + (prefs.shadows ? 's' : '');
+  if (!force && json === live.lampsKey) return;
+  live.lampsKey = json;
+  AndroidFilament.setLamps(json.slice(0, json.lastIndexOf('|')));
 }
 function syncFilamentLight() {
   if (!window.AndroidFilament) return;
+  pushFilamentLamps(true);
   applySettings();
   const d = sun.position.clone().normalize().negate();
   AndroidFilament.setLighting(d.x, d.y, d.z, sun.color.r, sun.color.g, sun.color.b,
@@ -1456,6 +1480,7 @@ async function captureFilamentCanvas(width,height) {
   // prepareRenderCamera has just set the render camera's exposure.
   const exposure = renderer.toneMappingExposure;
   const d = sun.position.clone().normalize().negate();
+  pushFilamentLamps(true);
   AndroidFilament.setLighting(d.x, d.y, d.z, sun.color.r, sun.color.g, sun.color.b, sun.intensity, env.intensity, exposure);
   const encoded = AndroidFilament.captureFrameBase64();
   if (!encoded) throw new Error('Filament frame readback failed or timed out.');

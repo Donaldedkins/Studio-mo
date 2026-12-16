@@ -137,7 +137,7 @@ body:not(.graph-open) #view{bottom:var(--timeline-height)!important}
 .numeric-row{gap:4px!important}
 .numeric-step{width:27px!important;min-width:27px!important;height:27px!important;border-radius:4px!important;font-size:15px!important}
 .numeric-value{height:27px!important;border-radius:4px!important;font-size:11px!important}
-#sceneObjects .scene-row{grid-template-columns:minmax(0,1fr) 26px 26px!important;gap:3px!important}
+#sceneObjects .scene-row{grid-template-columns:20px minmax(0,1fr) 26px 26px!important;gap:3px!important}#sceneObjects .scene-row>.scene-grip{height:27px!important;min-width:0!important;padding:0!important}
 #sceneObjects .scene-row>button{height:27px!important;min-height:27px!important;padding:4px 6px!important;border-radius:4px!important;font-size:10px!important}
 #sceneObjects .scene-row .scene-eye,#sceneObjects .scene-row .scene-parent{width:26px!important}
 #time{height:var(--timeline-height,44px)!important;min-height:44px!important;bottom:0!important;padding:12px 10px 5px!important;gap:4px!important;overflow:visible!important;background:#151a21f7!important;border-top:1px solid #3b4653!important;touch-action:none;cursor:ns-resize}
@@ -145,6 +145,8 @@ body:not(.graph-open) #view{bottom:var(--timeline-height)!important}
 #timeToggle{width:40px!important;min-width:40px!important;height:12px!important;padding:0!important;font-size:13px!important;line-height:10px!important;border:0!important;background:transparent!important;color:var(--accent)!important}
 #time #play,#time #key,#time #deleteKey,#time #undo,#time #redo{position:absolute!important;bottom:6px!important;top:auto!important;height:27px!important;min-width:32px!important;padding:3px 8px!important;margin:0!important;border-radius:5px!important;font-size:11px!important;z-index:5}
 #time #play{left:10px!important}
+[hidden]{display:none!important}
+#time #timelinesBtn{position:absolute!important;left:138px!important;bottom:6px!important;top:auto!important;height:27px!important;margin:0!important;white-space:nowrap}
 #time #key{left:58px!important}
 #time #deleteKey{left:100px!important}
 #time #undo{right:52px!important}
@@ -171,6 +173,7 @@ body:not(.graph-open) #view{bottom:var(--timeline-height,44px)!important}
 #tsr{position:fixed!important;left:10px!important;right:auto!important;top:auto!important;bottom:calc(var(--timeline-height,44px) + 8px)!important;transform:none!important;z-index:11!important;display:flex!important;gap:3px!important;padding:4px!important;background:#171d26ed!important;border:1px solid #3b4653!important;border-radius:7px!important;box-shadow:0 3px 12px #0006!important}
 #tsr button{height:31px!important;min-width:36px!important;padding:4px 8px!important;border-radius:5px!important;font-size:10px!important;font-weight:650!important}
 body.graph-open #tsr{bottom:calc(var(--timeline-height,44px) + 108px)!important}
+body.graph-open #gizmoBar{bottom:calc(var(--timeline-height,44px) + 108px)!important}
 #opbar{bottom:calc(var(--timeline-height,44px) + 8px)!important}
 body.graph-open #opbar{bottom:calc(var(--timeline-height,44px) + 108px)!important}
 #stats{left:50%!important;top:58px!important;transform:translateX(-50%)!important}

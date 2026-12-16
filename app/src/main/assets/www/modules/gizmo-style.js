@@ -84,8 +84,8 @@ export function createGizmoStyle({ gizmo, host = document.body, store = globalTh
 
   const bar = document.createElement('div');
   bar.id = 'gizmoBar';
-  bar.style.cssText = 'position:fixed;right:6px;top:calc(50% + 34px);z-index:13;display:flex;flex-direction:column;gap:4px;align-items:center';
-  const mk = (text, title) => { const b = document.createElement('button'); b.textContent = text; b.title = title; b.style.cssText = 'padding:4px 8px;font-size:11px;border-radius:12px;min-width:30px;touch-action:none;user-select:none'; return b; };
+  bar.style.cssText = 'position:fixed;right:10px;bottom:calc(var(--timeline-height,44px) + 8px);z-index:11;display:flex;flex-direction:row;gap:3px;align-items:center;padding:4px;background:#171d26ed;border:1px solid #3b4653;border-radius:7px';
+  const mk = (text, title) => { const b = document.createElement('button'); b.textContent = text; b.title = title; b.style.cssText = 'height:31px;padding:4px 8px;font-size:11px;border-radius:5px;min-width:36px;touch-action:none;user-select:none'; return b; };
   const up = mk('▲', 'Hold to enlarge gizmos'), down = mk('▼', 'Hold to shrink gizmos'), cfg = mk('●', 'Gizmo style');
   bar.append(up, down, cfg); host.append(bar);
 
@@ -102,7 +102,7 @@ export function createGizmoStyle({ gizmo, host = document.body, store = globalTh
   cfg.onclick = () => {
     if (card) { card.remove(); card = null; return; }
     card = document.createElement('div');
-    card.style.cssText = 'position:fixed;right:44px;top:calc(50% - 60px);z-index:14;width:190px;padding:10px;background:#202833f2;border:1px solid #b4f06a;border-radius:12px;font-size:11px';
+    card.style.cssText = 'position:fixed;right:10px;bottom:calc(var(--timeline-height,44px) + 52px);z-index:14;width:190px;padding:10px;background:#202833f2;border:1px solid #b4f06a;border-radius:12px;font-size:11px';
     const title = document.createElement('div'); title.textContent = 'Gizmo style'; title.style.cssText = 'color:#b4f06a;margin-bottom:6px;font-weight:700';
     card.append(title);
     for (const [key, label] of [['saturation', 'Colour'], ['width', 'Line width'], ['length', 'Line length']]) {

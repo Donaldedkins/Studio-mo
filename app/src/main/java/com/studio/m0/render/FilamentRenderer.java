@@ -33,6 +33,8 @@ import com.google.android.filament.gltfio.ResourceLoader;
 import com.google.android.filament.gltfio.UbershaderProvider;
 
 import java.io.InputStream;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
@@ -311,6 +313,70 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
                 .direction(sunDir[0], sunDir[1], sunDir[2])
                 .castShadows(shadowsOn)
                 .build(engine, sunEntity);
+    }
+
+
+    // ---- Scene lamps (point, spot, sun objects from the editor) -----------------------------------
+    private final ArrayList<Integer> lampEntities = new ArrayList<>();
+    private static final int MAX_LAMPS = 8, MAX_LAMP_SHADOWS = 2;
+
+    private void clearLamps() {
+        LightManager lights = engine.getLightManager();
+        for (int entity : lampEntities) {
+            scene.removeEntity(entity);
+            if (lights.hasComponent(entity)) lights.destroy(entity);
+            EntityManager.get().destroy(entity);
+        }
+        lampEntities.clear();
+    }
+
+    /**
+     * Replaces the editor's lamps. JSON: [{t:"point|spot|sun", p:[x,y,z], d:[x,y,z], c:[r,g,b], i:intensity,
+     * r:range, a:coneDegrees}]. Intensities are the same numbers the WebGL viewport uses (candela for point and
+     * spot, lux for sun) and the camera exposure is calibrated to 1, so the two engines match.
+     */
+    public void setLamps(String json) {
+        if (disposed || engine == null || scene == null) return;
+        clearLamps();
+        if (json == null || json.length() < 3) return;
+        try {
+            JSONArray list = new JSONArray(json);
+            LightManager.ShadowOptions shadows = new LightManager.ShadowOptions();
+            shadows.mapSize = Math.min(shadowMapSize, 1024);
+            shadows.shadowCascades = 1;
+            shadows.shadowFar = 40f;
+            int casters = 0;
+            for (int n = 0; n < list.length() && n < MAX_LAMPS; n++) {
+                JSONObject o = list.getJSONObject(n);
+                String type = o.optString("t", "point");
+                JSONArray p = o.getJSONArray("p"), d = o.getJSONArray("d"), c = o.getJSONArray("c");
+                float range = (float) o.optDouble("r", 0);
+                if (range <= 0) range = 500f;                                  // Three's "0 = unlimited"
+                boolean sun = type.equals("sun"), spot = type.equals("spot");
+                boolean shadow = shadowsOn && !type.equals("point") && casters < MAX_LAMP_SHADOWS;
+                if (shadow) casters++;
+                int entity = EntityManager.get().create();
+                LightManager.Builder b = new LightManager.Builder(
+                        sun ? LightManager.Type.DIRECTIONAL : spot ? LightManager.Type.SPOT : LightManager.Type.POINT)
+                        .color((float) c.getDouble(0), (float) c.getDouble(1), (float) c.getDouble(2))
+                        .position((float) p.getDouble(0), (float) p.getDouble(1), (float) p.getDouble(2))
+                        .direction((float) d.getDouble(0), (float) d.getDouble(1), (float) d.getDouble(2))
+                        .falloff(range)
+                        .castShadows(shadow);
+                if (shadow) b.shadowOptions(shadows);
+                float intensity = (float) Math.max(0, o.optDouble("i", 1));
+                if (sun) b.intensity(intensity); else b.intensityCandela(intensity);
+                if (spot) {
+                    float outer = (float) Math.toRadians(Math.min(89, Math.max(1, o.optDouble("a", 35))));
+                    b.spotLightCone(outer * 0.7f, outer);                      // 0.3 penumbra, like the viewport
+                }
+                b.build(engine, entity);
+                scene.addEntity(entity);
+                lampEntities.add(entity);
+            }
+        } catch (Throwable error) {
+            clearLamps();
+        }
     }
 
     public void setBackground(double r, double g, double b) {
@@ -770,6 +836,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     public void dispose() {
         if (disposed) return;
         disposed = true;
+        try { clearLamps(); } catch (Throwable ignored) { /* engine already gone */ }
         stopFrames();
         main.removeCallbacksAndMessages(null);
         uiHelper.detach();

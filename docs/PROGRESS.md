@@ -1,5 +1,10 @@
 # Anora 3D progress log
 
+## 2026-12-16 - layout and viewport hotfix, Filament lights (who: Claude)
+- Branch: `anora-upgrade-2026-12-15`. Fixed regressions from the previous build: the render cover ignored its `hidden` attribute (inline `display:flex`) and stayed over the viewport, so the 3D view was black and taps were blocked; scene rows were squeezed by an old 3-column grid override so the drag handle swallowed long-presses; the ▲▼● gizmo buttons now sit under the right pad level with the TRS row; the Timelines button no longer overlaps Play. A global `[hidden]{display:none!important}` guards the rest.
+- Added Filament lights: point, spot and sun lamps are sent to the native renderer (`setLamps` in `FilamentSceneBridge` / `FilamentRenderer`), up to 8 lamps, 2 shadow casters.
+- Tested: all unit tests, headless phone-size layout, tap, long-press and still-render checks. Java only syntax-checked locally; not phone-tested.
+
 ## 2026-12-16 - texture-scroll keys and label cleanup (who: Claude)
 - Branch: `anora-upgrade-2026-12-15`. Material key set gains `texu` / `texv` (texture scroll sideways / up) in `anim/material.js` and the channel lists in `app.js`; leftover "graph editor" comments renamed to Motion Graph. This closes the original upgrade list except what Android does not allow (per-app CPU/RAM/GPU slices and stop buttons).
 - Tested: unit tests incl. texture offset; no phone test.

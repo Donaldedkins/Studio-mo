@@ -2,8 +2,8 @@
 // shrinking. The cover shows a small live preview of the frame just drawn, or plain black when concealed.
 export function createRenderCover({ view, canvas, native = null }) {
   const cover = document.createElement('div');
-  cover.id = 'renderCover'; cover.hidden = true;
-  cover.style.cssText = 'position:absolute;inset:0;z-index:6;background:#05080c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#8290a2;font-size:12px';
+  cover.id = 'renderCover';
+  cover.style.cssText = 'position:absolute;inset:0;z-index:6;background:#05080c;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#8290a2;font-size:12px';
   const label = document.createElement('div'); label.textContent = 'Rendering…';
   const preview = document.createElement('canvas'); preview.width = 320; preview.height = 180;
   preview.style.cssText = 'max-width:70%;max-height:62%;border-radius:6px;border:1px solid #2a3440;background:#000';
@@ -13,14 +13,14 @@ export function createRenderCover({ view, canvas, native = null }) {
   const apply = () => { preview.hidden = concealed; label.textContent = concealed ? 'Render hidden — it keeps going' : 'Rendering…'; };
   const api = {
     begin(total = 0, engine = 'original') {
-      cancelled = false; failed = false; active = true; cover.hidden = false; canvas.style.visibility = 'hidden'; apply();
+      cancelled = false; failed = false; active = true; cover.style.display = 'flex'; canvas.style.visibility = 'hidden'; apply();
       try { bridge()?.begin(total, engine); } catch { /* not in the Android app */ }
     },
     markFailed() { failed = true; },
     end() {
       const ok = !cancelled && !failed;
       try { result = ok && preview.width ? preview.toDataURL('image/jpeg', 0.8) : ''; } catch { result = ''; }
-      active = false; cover.hidden = true; canvas.style.visibility = '';
+      active = false; cover.style.display = 'none'; canvas.style.visibility = '';
       try { bridge()?.finish(ok, ok ? 'Tap to preview your render' : cancelled ? 'Render cancelled' : 'Render failed. Tap to open Anora'); } catch { /* ignore */ }
     },
     /** Card shown when the user taps the "render finished" notification. */

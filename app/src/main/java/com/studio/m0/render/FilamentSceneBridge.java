@@ -286,6 +286,12 @@ public final class FilamentSceneBridge {
     }
 
     @JavascriptInterface
+    public void setLamps(String json) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setLamps(json));
+    }
+
+    @JavascriptInterface
     public void setLighting(double dx, double dy, double dz, double r, double g, double b,
                             double power, double ambientPower, double exposure) {
         FilamentRenderer target = renderer;

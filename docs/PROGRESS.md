@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-16 - Filament realism presets and HDRI lighting toggle (who: Claude)
+- Branch: `anora-filament-realism-2026-12-16` (from `anora-upgrade-2026-12-15`). Not merged to trunk.
+- Changed: `FilamentRenderer.setLook` / `setHdriLighting` and matching `FilamentSceneBridge` methods: tone mapper (ACES, Filmic, Neutral, Linear), bloom, MSAA 0/2/4, FXAA, AO quality, soft shadows (DPCF), dynamic resolution, and HDRI lighting on/off with a flat ambient fallback. New `modules/filament-look.js` (presets Fast, Balanced, Realistic, Max, Custom; first-run default from `navigator.deviceMemory`) and a "Realism look" + "Lighting" section in the Render panel (every value stays manual). Test `tests/filament-look.test.mjs` is added to the workflow; one source-text check in `tests/render-engine.test.mjs` now accepts `effectiveIbl()`.
+- Why: owner asked for Filament renders closer to the official glTF viewer, with manual controls and presets, and HDRI that can be turned off while light objects keep working.
+- Tested: all unit tests pass locally. Java is NOT compiled here (no Filament jar offline); the CI build is the first compile. Possible compile risks in Filament 1.56: `ToneMapper.PBRNeutral`, `View.ShadowType.DPCF`.
+- Not done: no on-phone check of speed or looks; scene lamps still do not appear in Filament beyond the existing lamp support.
+- Next: install the CI APK, try each preset on the S8+, report fps and looks.
+
 ## 2026-12-16 - render pipeline upgrade, timing, Filament orientation (who: Claude)
 - Branch: `anora-upgrade-2026-12-15`. Filament frames were flipped a second time after native readback, so Filament images, sequences and videos came out upside down; the extra flip is removed.
 - MP4 and Filament motion blur now blend in linear light, jitter sample times per frame (no repeating ghost steps), and draw a still moment once instead of once per sample (`render-static.js`, `render-samples.js`).

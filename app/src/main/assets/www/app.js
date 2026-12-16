@@ -53,6 +53,7 @@ import { createMotionPathAdapter } from './modules/anim/motion-path-edit.js';
 import { isMaterialChannel, readMaterial, writeMaterial } from './modules/anim/material.js';
 import { createDriveMode } from './modules/drive/mode.js';
 import { createFilamentPreview, drawOverFilament } from './modules/filament-preview.js';
+import { lookControls, applyPreset, normalizeLook, lookArgs, hdriArgs, presetForDevice, LIGHT_DEFAULTS } from './modules/filament-look.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
 
 const $ = id => document.getElementById(id);
@@ -1235,8 +1236,13 @@ function syncFilamentCamera() {
 }
 // ---- Filament link: each object is its own small asset; transforms stream every frame ----
 function loadAoOptions() {
-  const base = { ao: true, aoIntensity: 1, aoRadius: 0.3 };
-  try { return { ...base, ...JSON.parse(localStorage.getItem('anora.filamentAo') || '{}') }; } catch { return base; }
+  const base = { ao: true, aoIntensity: 1, aoRadius: 0.3, ...LIGHT_DEFAULTS };
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('anora.filamentAo') || '{}'); } catch {}
+  const opts = { ...base, ...saved };
+  // First run: pick a look that suits the phone (navigator.deviceMemory is approximate, capped at 8 GB).
+  if (!opts.look) applyPreset(opts, presetForDevice(navigator.deviceMemory));
+  return opts;
 }
 const live = { link: null, qualityKey: "", envKey: '', lightKey: '', aoKey: '', nextCheck: 0, opts: loadAoOptions() };
 const preview = createFilamentPreview({
@@ -1309,6 +1315,12 @@ function pushFilamentAo() {
   if (!window.AndroidFilament || typeof AndroidFilament.setAmbientOcclusion !== 'function') return;
   AndroidFilament.setAmbientOcclusion(!!live.opts.ao, Number(live.opts.aoIntensity), Number(live.opts.aoRadius));
 }
+function pushFilamentLook() {
+  if (!window.AndroidFilament) return;
+  if (typeof AndroidFilament.setLook === 'function') AndroidFilament.setLook(...lookArgs(live.opts));
+  if (typeof AndroidFilament.setHdriLighting === 'function') AndroidFilament.setHdriLighting(...hdriArgs(live.opts));
+}
+function applyFilamentLook() { saveFilamentAo(); pushFilamentLook(); }
 function saveFilamentAo() {
   try { localStorage.setItem('anora.filamentAo', JSON.stringify(live.opts)); } catch {}
   pushFilamentAo();
@@ -1327,6 +1339,7 @@ function pushFilamentEnvironment(force) {
     AndroidFilament.setQuality(prefs.quality || 'balanced', !!live.opts.ao, Number(live.opts.aoIntensity) || 1);
     if (typeof AndroidFilament.setShadows === 'function') AndroidFilament.setShadows(!!prefs.shadows);
     pushFilamentAo();
+    pushFilamentLook();
   }
 }
 function filamentLiveTick(now) {
@@ -2115,6 +2128,7 @@ const pages = {
       note('Filament follows the editor live: moving, animating, lights, camera and HDRI update as you work. Material, normal-map and mesh edits re-send only the object you changed, a moment after you stop.');
       toggle('Ambient occlusion',live.opts,'ao',saveFilamentAo);
       if (live.opts.ao) { slider('AO strength',live.opts,'aoIntensity',0,4,0.1,saveFilamentAo); slider('AO radius',live.opts,'aoRadius',0.05,1,0.05,saveFilamentAo); }
+      lookControls({ title, note, button, toggle, slider, choose }, live.opts, applyFilamentLook, n => panel.append(n), ui);
       note('Surface mode (applies after restarting the app)');
       panel.append(choose([['surface','Fast · SurfaceView'],['texture','Compatible · TextureView']],(()=>{try{return localStorage.getItem('anora.filamentSurface')||'surface'}catch{return 'surface'}})(),v=>{try{localStorage.setItem('anora.filamentSurface',v)}catch{}}));
       button('Reload Filament scene',()=>syncFilamentScene({force:true}).then(syncFilamentLight).catch(e=>say('Filament refresh failed: '+e.message)));

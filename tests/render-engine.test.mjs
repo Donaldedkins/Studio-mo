@@ -161,5 +161,5 @@ test('Filament uses real HDRI lighting, SurfaceView and async loading like the g
 test('light changes no longer rebuild the Filament IndirectLight', () => {
   const body = nativeRenderer.slice(nativeRenderer.indexOf('public void setLighting'), nativeRenderer.indexOf('private void installFlatAmbient'));
   assert.doesNotMatch(body, /new IndirectLight\.Builder/);
-  assert.match(body, /ambient\.setIntensity\(iblIntensity\)/);
+  assert.match(body, /ambient\.setIntensity\((iblIntensity|effectiveIbl\(\))\)/);
 });

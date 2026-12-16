@@ -259,13 +259,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (disposed || filamentView == null) return;
         quality = level;
         boolean high = "high".equals(level), battery = "low".equals(level) || "battery".equals(level);
-        com.google.android.filament.View.MultiSampleAntiAliasingOptions msaa =
-                new com.google.android.filament.View.MultiSampleAntiAliasingOptions();
-        msaa.enabled = !battery;
-        msaa.sampleCount = 4;
-        filamentView.setMultiSampleAntiAliasingOptions(msaa);
-        filamentView.setAntiAliasing(battery ? com.google.android.filament.View.AntiAliasing.FXAA
-                : com.google.android.filament.View.AntiAliasing.NONE);
+        applyAa();
         // MEDIUM and LOW use an R11G11B10 colour buffer with only 6 to 7 bits per channel for normal
         // brightness. Smooth shading then shows as hard contour bands. HIGH is a 16-bit float buffer.
         com.google.android.filament.View.RenderQuality rq = new com.google.android.filament.View.RenderQuality();
@@ -276,6 +270,85 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (wanted != shadowMapSize) { shadowMapSize = wanted; buildSun(); }
         setAmbientOcclusion(ao, aoStrength, aoRadius);
     }
+
+    // ---------------------------------------------------------------- look presets (realism)
+
+    private boolean lookSet;
+    private int lookMsaa = 4;
+    private boolean lookFxaa;
+    private com.google.android.filament.View.QualityLevel aoQualityLevel = com.google.android.filament.View.QualityLevel.MEDIUM;
+    private com.google.android.filament.ColorGrading grading;
+    private boolean hdriOn = true;
+    private float fallbackAmbient = 0.08f;
+
+    /** Anti-aliasing: the manual look wins when one was sent, otherwise the viewport quality tier decides. */
+    private void applyAa() {
+        boolean battery = "low".equals(quality) || "battery".equals(quality);
+        int samples = lookSet ? lookMsaa : (battery ? 0 : 4);
+        boolean fxaa = lookSet ? lookFxaa : battery;
+        com.google.android.filament.View.MultiSampleAntiAliasingOptions msaa =
+                new com.google.android.filament.View.MultiSampleAntiAliasingOptions();
+        msaa.enabled = samples > 1;
+        msaa.sampleCount = Math.max(2, samples);
+        filamentView.setMultiSampleAntiAliasingOptions(msaa);
+        filamentView.setAntiAliasing(fxaa ? com.google.android.filament.View.AntiAliasing.FXAA
+                : com.google.android.filament.View.AntiAliasing.NONE);
+    }
+
+    /**
+     * Realism look: tone mapper ("aces", "filmic", "neutral" or "linear"), bloom strength (0 = off),
+     * MSAA samples (0, 2 or 4), FXAA, ambient occlusion quality ("low" to "ultra"), soft shadows and
+     * dynamic resolution. Every value is manual; the page's presets only fill them in.
+     */
+    public void setLook(String tone, double bloom, int msaaSamples, boolean fxaa, String aoQuality,
+                        boolean softShadows, boolean dynamicResolution) {
+        if (disposed || filamentView == null) return;
+        lookSet = true;
+        lookMsaa = msaaSamples >= 4 ? 4 : msaaSamples >= 2 ? 2 : 0;
+        lookFxaa = fxaa;
+        applyAa();
+
+        com.google.android.filament.ColorGrading.Builder cg = new com.google.android.filament.ColorGrading.Builder();
+        if ("linear".equals(tone)) cg.toneMapper(new com.google.android.filament.ToneMapper.Linear());
+        else if ("filmic".equals(tone)) cg.toneMapper(new com.google.android.filament.ToneMapper.Filmic());
+        else if ("neutral".equals(tone)) cg.toneMapper(new com.google.android.filament.ToneMapper.PBRNeutral());
+        else cg.toneMapper(new com.google.android.filament.ToneMapper.ACESLegacy());
+        com.google.android.filament.ColorGrading next = cg.build(engine);
+        filamentView.setColorGrading(next);
+        if (grading != null) engine.destroyColorGrading(grading);
+        grading = next;
+
+        com.google.android.filament.View.BloomOptions bloomOptions = new com.google.android.filament.View.BloomOptions();
+        bloomOptions.enabled = bloom > 0.001;
+        bloomOptions.strength = (float) Math.max(0.0, Math.min(1.0, bloom));
+        filamentView.setBloomOptions(bloomOptions);
+
+        com.google.android.filament.View.QualityLevel level = com.google.android.filament.View.QualityLevel.MEDIUM;
+        if ("low".equals(aoQuality)) level = com.google.android.filament.View.QualityLevel.LOW;
+        else if ("high".equals(aoQuality)) level = com.google.android.filament.View.QualityLevel.HIGH;
+        else if ("ultra".equals(aoQuality)) level = com.google.android.filament.View.QualityLevel.ULTRA;
+        aoQualityLevel = level;
+        setAmbientOcclusion(aoEnabled, aoIntensity, aoRadius);
+
+        filamentView.setShadowType(softShadows ? com.google.android.filament.View.ShadowType.DPCF
+                : com.google.android.filament.View.ShadowType.PCF);
+
+        com.google.android.filament.View.DynamicResolutionOptions dyn = new com.google.android.filament.View.DynamicResolutionOptions();
+        dyn.enabled = dynamicResolution;
+        dyn.minScale = new float[]{0.6f, 0.6f};
+        dyn.homogeneousScaling = true;
+        filamentView.setDynamicResolutionOptions(dyn);
+    }
+
+    /** HDRI lighting on or off. Off keeps a small flat fallback so the scene never goes fully black. */
+    public void setHdriLighting(boolean on, double fallback) {
+        if (disposed) return;
+        hdriOn = on;
+        fallbackAmbient = (float) Math.max(0.0, Math.min(1.0, fallback));
+        if (ambient != null) ambient.setIntensity(effectiveIbl());
+    }
+
+    private float effectiveIbl() { return hdriOn ? iblIntensity : fallbackAmbient; }
 
     /** Ambient occlusion on or off, strength (0 to 4) and radius in scene units. Cheap enough to call while dragging a slider. */
     public void setAmbientOcclusion(boolean enabled, double strength, double radius) {
@@ -288,6 +361,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         occ.enabled = aoEnabled;
         occ.intensity = aoIntensity;
         occ.radius = aoRadius;
+        occ.quality = aoQualityLevel;
         filamentView.setAmbientOcclusionOptions(occ);
     }
 
@@ -406,7 +480,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         lights.setIntensity(sun, sunPower);
         iblIntensity = (float) Math.max(0.0, ambientPower);
         if (ambient == null) installFlatAmbient();
-        else ambient.setIntensity(iblIntensity);
+        else ambient.setIntensity(effectiveIbl());
         // The background picture is as bright as the HDRI lighting, like the editor's background intensity.
         if (skybox != null && Math.abs(skyBoxIntensity - iblIntensity) > 1e-3f) rebuildSkybox();
     }
@@ -414,7 +488,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     private void installFlatAmbient() {
         IndirectLight flat = new IndirectLight.Builder()
                 .irradiance(1, new float[]{0.65f, 0.68f, 0.72f})
-                .intensity(iblIntensity)
+                .intensity(effectiveIbl())
                 .build(engine);
         replaceAmbient(flat, null);
         envStatus = "flat ambient";
@@ -491,7 +565,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         IndirectLight light = new IndirectLight.Builder()
                 .reflections(texture)
                 .irradiance(3, ibl.sh)
-                .intensity(iblIntensity)
+                .intensity(effectiveIbl())
                 .build(engine);
         replaceAmbient(light, texture);
         skySource = source;
@@ -851,6 +925,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         if (engine != null) {
             if (skybox != null) engine.destroySkybox(skybox);
             if (skyTexture != null) engine.destroyTexture(skyTexture);
+            if (grading != null) engine.destroyColorGrading(grading);
             if (ambient != null) engine.destroyIndirectLight(ambient);
             if (iblTexture != null) engine.destroyTexture(iblTexture);
             engine.destroyEntity(sunEntity);

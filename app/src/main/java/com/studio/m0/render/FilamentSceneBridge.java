@@ -217,6 +217,22 @@ public final class FilamentSceneBridge {
         if (target != null) target.getSurfaceView().post(() -> target.setAmbientOcclusion(enabled, intensity, radius));
     }
 
+    /** Realism look (tone mapper, bloom, MSAA, FXAA, AO quality, soft shadows, dynamic resolution). */
+    @JavascriptInterface
+    public void setLook(String tone, double bloom, int msaa, boolean fxaa, String aoQuality,
+                        boolean softShadows, boolean dynamicResolution) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() ->
+                target.setLook(tone, bloom, msaa, fxaa, aoQuality, softShadows, dynamicResolution));
+    }
+
+    /** HDRI lighting on or off; off leaves a flat ambient fallback (0 to 1). */
+    @JavascriptInterface
+    public void setHdriLighting(boolean on, double fallback) {
+        FilamentRenderer target = renderer;
+        if (target != null) target.getSurfaceView().post(() -> target.setHdriLighting(on, fallback));
+    }
+
     @JavascriptInterface
     public void setShadows(boolean enabled) {
         FilamentRenderer target = renderer;

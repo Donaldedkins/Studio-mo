@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-16): Filament realism presets
+Requested by the owner on 2026-12-16. New `modules/filament-look.js`, test `tests/filament-look.test.mjs`; edits to `FilamentRenderer.java`, `FilamentSceneBridge.java`, `app.js` (Render panel hooks), `tests/render-engine.test.mjs` (one check) and the workflow (runs the new test). No signing, Gradle or release changes. Branch builds and tests only.
+
 ## Current task (2026-12-15): multiselect, gizmo controls, Motion Graph, Graph Editor, timelines, editable paths
 Also touches `modules/drive/core.js` and `modules/drive/mode.js` (editable car path handles), `modules/monitor-ui.js` (render buttons, hardware donut) and `index.html` (left pad buttons, list grid).
 Requested by the owner on 2026-12-15. New modules `modules/multiselect.js`, `modules/gizmo-style.js`, `modules/free-drag.js`, `modules/lamps.js`, `modules/dof-post.js`, `modules/tree-drag.js`, `modules/render-samples.js`, `modules/render-cover.js`, `modules/path-edit.js`, `modules/anim/*`, test `tests/multiselect.test.mjs`; small hooks in `app.js`, `modules/hierarchy-ui.js`, `modules/objects/actions.js`; workflow runs the new test. Native: new `RenderService.java`, `MainActivity.java` bridge and `AndroidManifest.xml` permissions/service for background renders. No signing, Gradle or release changes. Branch builds and tests only.

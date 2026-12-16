@@ -1,5 +1,9 @@
 # Anora 3D progress log
 
+## 2026-12-16 - texture-scroll keys and label cleanup (who: Claude)
+- Branch: `anora-upgrade-2026-12-15`. Material key set gains `texu` / `texv` (texture scroll sideways / up) in `anim/material.js` and the channel lists in `app.js`; leftover "graph editor" comments renamed to Motion Graph. This closes the original upgrade list except what Android does not allow (per-app CPU/RAM/GPU slices and stop buttons).
+- Tested: unit tests incl. texture offset; no phone test.
+
 ## 2026-12-16 - build scope fix for background render service (who: Claude)
 - Branch: `anora-upgrade-2026-12-15`. Added `RenderService.java` to the approved paths in `scripts/check-build-scope.mjs` (it was blocking the previous push). No app code changed in this entry.
 - Tested: scope check passes locally. The Android Java is still only syntax-checked; the CI build is its first real compile.

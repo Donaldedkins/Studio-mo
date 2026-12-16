@@ -739,12 +739,12 @@ function upgradeMaterials(o) {
 
 // ---------- animation ----------
 const channels = {
-  object: ['px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'opacity', 'roughness', 'metalness', 'glow'],
+  object: ['px', 'py', 'pz', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'opacity', 'roughness', 'metalness', 'glow', 'texu', 'texv'],
   camera: ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'focal', 'focus'],
   light: ['az', 'el', 'power'],
 };
 const keyGroups = {
-  object: { transform: ['px', 'py', 'pz'], rotation: ['rx', 'ry', 'rz'], scale: ['sx', 'sy', 'sz'], material: ['opacity', 'roughness', 'metalness', 'glow'] },
+  object: { transform: ['px', 'py', 'pz'], rotation: ['rx', 'ry', 'rz'], scale: ['sx', 'sy', 'sz'], material: ['opacity', 'roughness', 'metalness', 'glow', 'texu', 'texv'] },
   camera: { transform: ['px', 'py', 'pz'], aim: ['tx', 'ty', 'tz'], lens: ['focal', 'focus'] },
   light: { lighting: ['az', 'el', 'power'] },
 };
@@ -870,7 +870,7 @@ function applyTime() {
           const q=evaluateObjectQuaternion(set,time.t,o);
           if(q) o.root.quaternion.copy(q);
         }
-        for (const mc of ['opacity','roughness','metalness','glow']) { const mv = value(mc); if (mv !== null) writeMaterial(o.root, mc, mv); }
+        for (const mc of ['opacity','roughness','metalness','glow','texu','texv']) { const mv = value(mc); if (mv !== null) writeMaterial(o.root, mc, mv); }
         const sx=value('sx'), sy=value('sy'), sz=value('sz');
         if (sx!==null) o.root.scale.x=sx;
         if (sy!==null) o.root.scale.y=sy;
@@ -1019,7 +1019,7 @@ function drawTimeline(){
   else{const empty=document.createElement('span');empty.textContent='No keys yet';empty.style.cssText='color:#8290a2;padding:1px 5px;font-size:9px';strip.append(empty);}
 }
 
-// ---------- graph editor ----------
+// ---------- motion graph (values over time) ----------
 const graph = { on: false, channel: '', key: null, drag: null, map: null };
 const motionPath = { on: false, line: null, points: null };
 function updateMotionPath() {
@@ -1111,7 +1111,7 @@ function handles() {
   const at = i => [m.x(a.t + (b.t - a.t) * a.h[i]), m.y(a.v + (b.v - a.v) * a.h[i + 1])];
   return [{ i: 0, at: at(0), from: [m.x(a.t), m.y(a.v)], a, b }, { i: 2, at: at(2), from: [m.x(b.t), m.y(b.v)], a, b }];
 }
-// Undo support for every change made inside the graph editor.
+// Undo support for every change made inside the Motion Graph and Graph Editor.
 function curveEdit() {
   const owner = ownerId(), before = JSON.stringify(tracks[owner] || {});
   return () => {
@@ -1975,7 +1975,7 @@ const basePages = {
       ui();
     });
     title('Keying set');
-    choose(Object.keys(keyGroups[keyTarget]).map(k => [k, ({transform:'Position / Transform',rotation:'Rotation',scale:'Scale',material:'Material (opacity, roughness, metal, glow)',aim:'Camera aim',lens:'Lens',lighting:'Lighting (light intensity)'})[k] || k]), activeKeyGroup, v => {
+    choose(Object.keys(keyGroups[keyTarget]).map(k => [k, ({transform:'Position / Transform',rotation:'Rotation',scale:'Scale',material:'Material (opacity, roughness, metal, glow, texture scroll)',aim:'Camera aim',lens:'Lens',lighting:'Lighting (light intensity)'})[k] || k]), activeKeyGroup, v => {
       activeKeyGroup = v;
       if (keyTarget === 'object') {
         const mode = ({transform:'translate',rotation:'rotate',scale:'scale'})[v];

@@ -54,6 +54,10 @@ test('material channels read and write opacity, roughness, metalness, glow', () 
   writeMaterial(root, 'roughness', 3); assert.equal(root.material.roughness, 1);
   writeMaterial(root, 'glow', 2); assert.equal(readMaterial(root, 'glow'), 2);
   writeMaterial(root, 'opacity', 1); assert.equal(root.material.transparent, false);
+  const tex = new THREE.Texture(); root.material.map = tex;
+  writeMaterial(root, 'texu', 0.25); writeMaterial(root, 'texv', -0.5);
+  assert.equal(readMaterial(root, 'texu'), 0.25); assert.equal(readMaterial(root, 'texv'), -0.5); assert.equal(tex.wrapS, THREE.RepeatWrapping);
+  assert.ok(isMaterialChannel('texu') && isMaterialChannel('texv'));
 });
 
 import { bezierPath, autoHandles, nearestOnPolyline, hasHandles } from '../app/src/main/assets/www/modules/path-edit.js';

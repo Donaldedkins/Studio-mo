@@ -5,6 +5,7 @@ const allowed = new Set([
   'tests/animation.test.mjs',
   'app/src/main/assets/www/index.html',
   'app/src/main/java/com/studio/m0/MainActivity.java',
+  'app/src/main/java/com/studio/m0/RenderService.java',
   'app/src/main/java/com/studio/m0/render/FilamentRenderer.java',
   'app/src/main/java/com/studio/m0/render/FilamentSceneBridge.java',
   'app/build.gradle',

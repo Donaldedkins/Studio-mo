@@ -1424,7 +1424,8 @@ function resize(w, h, ratio) {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
-const renderCover = createRenderCover({ view: $('view'), canvas: renderer.domElement });
+const renderCover = createRenderCover({ view: $('view'), canvas: renderer.domElement, native: () => window.AndroidRender });
+window.anoraRenderPreview = () => renderCover.showResult();
 const screenSize = () => {
   const box = $('view').getBoundingClientRect();
   resize(Math.max(1, box.width), Math.max(1, box.height), Math.min(devicePixelRatio, 1.5));
@@ -1519,7 +1520,7 @@ async function captureFilamentFrame(width, height, range, seconds, outFps) {
 async function exportFilamentSequence() {
   const range=resolveRange(renderConfig.range,time.frames),count=Math.min(range.frames,240);
   if(await ask(`Render ${sequenceLabel(range,count)} at 1280×720 using Google Filament?`,['Render','Cancel'])!=='Render')return;
-  setPlaying(false);busy=true;hideHelpers();renderCover.begin();
+  setPlaying(false);busy=true;hideHelpers();renderCover.begin(count,'filament');
   const files={},old=time.t;
   try {
     for(let i=0;i<count;i++){
@@ -1532,7 +1533,7 @@ async function exportFilamentSequence() {
       await new Promise(resolve=>setTimeout(resolve,0));
     }
     await saveBlob(new Blob([zipSync(files,{level:0})],{type:'application/zip'}),'frames.zip');
-  } catch(error) { say('Filament sequence export failed: '+error.message); }
+  } catch(error) { renderCover.markFailed();say('Filament sequence export failed: '+error.message); }
   finally { renderCover.end();setTime(old);syncFilamentCamera();showHelpers();busy=false;monitor.progress(); }
 }
 async function exportFilamentMp4() {
@@ -1543,7 +1544,7 @@ async function exportFilamentMp4() {
   const range=resolveRange(renderConfig.range,time.frames),count=exportFrameCount(range.frames,time.fps,fps);
   if(!renderCameraObject())return say('Add a camera before rendering MP4.');
   if(await ask(`Render ${videoLabel(range,count,fps)} at ${width}×${height} with Google Filament?`,['Render MP4','Cancel'])!=='Render MP4')return;
-  setPlaying(false);busy=true;hideHelpers();renderCover.begin();
+  setPlaying(false);busy=true;hideHelpers();renderCover.begin(count,'filament');
   const old=time.t;let started=false,failed=null;
   try {
     const bitrate=Math.max(1800000,Math.min(12000000,Math.round(width*height*fps*0.09)));
@@ -1561,7 +1562,7 @@ async function exportFilamentMp4() {
     if(!AndroidSaver.finishVideo())throw new Error('MP4 finalization failed.');
     started=false;say('Filament MP4 ready. Choose a location to save it.');
   } catch(error) {
-    failed=error;
+    failed=error;renderCover.markFailed();
     if(started&&AndroidSaver.cancelVideo)AndroidSaver.cancelVideo();
     say('Filament MP4 export failed: '+error.message);
   } finally {
@@ -1621,7 +1622,7 @@ async function exportSequence() {
   setPlaying(false);
   busy = true;
   hideHelpers();
-  renderCover.begin();
+  renderCover.begin(count);
   const files = {}, old = time.t;
   try {
     resize(1280, 720, 1);
@@ -1643,7 +1644,7 @@ async function exportSequence() {
       await new Promise(r => setTimeout(r));
     }
     await saveBlob(new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), 'frames.zip');
-  } catch(error) { say('Sequence export failed: '+error.message); }
+  } catch(error) { renderCover.markFailed();say('Sequence export failed: '+error.message); }
   finally { renderCover.end();setTime(old);showHelpers();busy=false;monitor.progress(); }
 }
 async function exportMp4() {
@@ -1659,7 +1660,7 @@ async function exportMp4() {
   setPlaying(false);
   busy=true;
   hideHelpers();
-  renderCover.begin();
+  renderCover.begin(count);
   const oldTime=time.t, oldPixelRatio=renderer.getPixelRatio(), oldSize=renderer.getSize(new THREE.Vector2());
   const oldBackground=scene.background, oldClearAlpha=renderer.getClearAlpha(), oldClearColor=renderer.getClearColor(new THREE.Color()).clone();
   const shadowRestore=[];
@@ -1705,7 +1706,7 @@ async function exportMp4() {
     started=false;
     say('MP4 encoded. Choose a location to save it.');
   } catch(e) {
-    failed=e;
+    failed=e;renderCover.markFailed();
     if(started && AndroidSaver.cancelVideo) AndroidSaver.cancelVideo();
     say('Video render failed: '+(e?.message||e));
   } finally {
@@ -2090,6 +2091,8 @@ const pages = {
     title('Video output · MP4');
     note('Frame rate');panel.append(choose([[12,'12 FPS'],[24,'24 FPS'],[25,'25 FPS'],[30,'30 FPS'],[48,'48 FPS'],[60,'60 FPS']],renderConfig.fps,v=>renderConfig.fps=Number(v)));
     note('Output aspect ratio / resolution');panel.append(choose([['1280x720','16:9 · 720p'],['1920x1080','16:9 · 1080p'],['720x1280','9:16 · 720p'],['1080x1080','1:1 · 1080'],['960x720','4:3 · 720p']],renderConfig.size,v=>renderConfig.size=v));
+    if(window.AndroidRender&&!AndroidRender.canOverlay())button('Allow floating render monitor (over other apps)',()=>AndroidRender.askOverlay());
+    note('Renders keep going if you leave Anora; a notification shows progress and opens the finished render.');
     toggle('Motion blur',renderConfig,'motionBlur');
     if(renderConfig.motionBlur){note('Blur samples per frame (more = smoother, slower)');panel.append(choose(SAMPLE_CHOICES.map(n=>[n,n+' samples']),renderConfig.samples,v=>renderConfig.samples=Number(v)));}
     toggle('Shadow catcher output',renderConfig,'shadowCatcher');
@@ -2419,8 +2422,21 @@ function monitorReadings() {
     unsavedMinutes: unsavedSince === null ? 0 : (performance.now() - unsavedSince) / 60000,
   };
 }
+let nativeStart = 0;
 const monitor = createMonitor({ host: $('stats'), renderActions: { conceal: () => renderCover.toggleConceal(), concealed: () => renderCover.isConcealed(), cancel: () => { renderCover.cancel(); say('Cancelling render…'); } }, probe: monitorReadings, device: deviceReadings,
   enabled: () => !!prefs.diagnostics && !state.home });
+{
+  const baseProgress = monitor.progress.bind(monitor);
+  monitor.progress = (done, total) => {
+    baseProgress(done, total);
+    try {
+      if (!window.AndroidRender || !total) return;
+      if (done <= 1) nativeStart = performance.now();
+      const sec = done > 1 ? (performance.now() - nativeStart) / 1000 / (done - 1) * (total - done) : 0;
+      AndroidRender.progress(done, total, sec >= 60 ? Math.ceil(sec / 60) + ' min' : sec >= 1 ? Math.ceil(sec) + ' s' : '');
+    } catch { /* not in the Android app */ }
+  };
+}
 
 // ---------- start ----------
 // Never block the Android WebView startup on an optional HDR environment asset.

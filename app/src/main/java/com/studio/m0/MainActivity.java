@@ -38,6 +38,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import android.provider.Settings;
 
 import org.json.JSONObject;
 
@@ -63,6 +64,13 @@ public class MainActivity extends Activity {
     private int videoTrack = -1, videoWidth, videoHeight, videoFps;
     private long videoFrameIndex;
     private boolean videoMuxerStarted;
+    private boolean resumed, keepWebAlive;
+    private Runnable pendingLaunch;
+
+    /** The file picker cannot open while Anora is in the background, so it waits until the user is back. */
+    private void launchWhenVisible(Runnable launch) {
+        if (resumed) launch.run(); else pendingLaunch = launch;
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -76,6 +84,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         web.addJavascriptInterface(new Saver(), "AndroidSaver");
         web.addJavascriptInterface(new Device(), "AndroidDevice");
+        web.addJavascriptInterface(new RenderBridge(), "AndroidRender");
         // Projects live as files in private app storage, not in WebView localStorage.
         web.addJavascriptInterface(new ProjectStorage(getFilesDir()), "AndroidProjects");
 
@@ -238,13 +247,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void finish(String name, String mime) throws IOException {
             saveStream.close();
-            runOnUiThread(() -> {
+            runOnUiThread(() -> launchWhenVisible(() -> {
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType(mime);
                 i.putExtra(Intent.EXTRA_TITLE, name);
                 startActivityForResult(i, SAVE);
-            });
+            }));
         }
 
         // These methods must live on the exact object registered with WebView.
@@ -343,13 +352,13 @@ public class MainActivity extends Activity {
             videoMuxer.release();
             videoMuxer = null;
             videoMuxerStarted = false;
-            runOnUiThread(() -> {
+            runOnUiThread(() -> launchWhenVisible(() -> {
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("video/mp4");
                 i.putExtra(Intent.EXTRA_TITLE, "Anora-Render.mp4");
                 startActivityForResult(i, SAVE);
-            });
+            }));
             return true;
         } catch (Exception e) {
             stopVideoEncoder(false);
@@ -450,15 +459,52 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** What the page tells Android about a running render: keep alive, progress, finish, and whether Cancel was pressed. */
+    private class RenderBridge {
+        @JavascriptInterface public void begin(int total, String engine) {
+            keepWebAlive = !"filament".equals(engine);   // Filament's native surface is released in the background
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7);
+                try { RenderService.start(MainActivity.this, total); } catch (RuntimeException ignored) { }
+            });
+        }
+        @JavascriptInterface public void progress(int done, int total, String left) { RenderService.progress(done, total, left); }
+        @JavascriptInterface public void finish(boolean ok, String message) { keepWebAlive = false; RenderService.finish(MainActivity.this, ok, message); }
+        @JavascriptInterface public boolean cancelRequested() { return RenderService.isCancelRequested(); }
+        @JavascriptInterface public boolean canOverlay() { return RenderService.canOverlay(MainActivity.this); }
+        @JavascriptInterface public boolean isForeground() { return resumed; }
+        @JavascriptInterface public void askOverlay() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+                catch (RuntimeException ignored) { }
+            });
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra("anora_render_done", false) && web != null)
+            web.evaluateJavascript("window.anoraRenderPreview && window.anoraRenderPreview()", null);
+    }
+
     @Override protected void onPause() {
+        resumed = false;
         super.onPause();
-        web.onPause();
-        if (filamentBridge != null) filamentBridge.pause();
+        if (RenderService.isActive()) RenderService.setBackground(true);
+        if (!(RenderService.isActive() && keepWebAlive)) {
+            web.onPause();
+            if (filamentBridge != null) filamentBridge.pause();
+        }
     }
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
+        RenderService.setBackground(false);
         web.onResume();
         if (filamentBridge != null) filamentBridge.resume();
+        if (pendingLaunch != null) { Runnable r = pendingLaunch; pendingLaunch = null; r.run(); }
     }
     @Override protected void onDestroy() {
         if (filamentBridge != null) filamentBridge.dispose();

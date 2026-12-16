@@ -1,6 +1,6 @@
 // While a render runs the viewport is covered, so the canvas being resized for each frame is never seen stretching and
 // shrinking. The cover shows a small live preview of the frame just drawn, or plain black when concealed.
-export function createRenderCover({ view, canvas }) {
+export function createRenderCover({ view, canvas, native = null }) {
   const cover = document.createElement('div');
   cover.id = 'renderCover'; cover.hidden = true;
   cover.style.cssText = 'position:absolute;inset:0;z-index:6;background:#05080c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#8290a2;font-size:12px';
@@ -8,13 +8,35 @@ export function createRenderCover({ view, canvas }) {
   const preview = document.createElement('canvas'); preview.width = 320; preview.height = 180;
   preview.style.cssText = 'max-width:70%;max-height:62%;border-radius:6px;border:1px solid #2a3440;background:#000';
   cover.append(preview, label); view.append(cover);
-  let concealed = false, cancelled = false, active = false, shown = '';
+  let concealed = false, cancelled = false, active = false, failed = false, shown = '', result = '';
+  const bridge = () => { try { return native?.(); } catch { return null; } };
   const apply = () => { preview.hidden = concealed; label.textContent = concealed ? 'Render hidden — it keeps going' : 'Rendering…'; };
   const api = {
-    begin() { cancelled = false; active = true; cover.hidden = false; canvas.style.visibility = 'hidden'; apply(); },
-    end() { active = false; cover.hidden = true; canvas.style.visibility = ''; },
+    begin(total = 0, engine = 'original') {
+      cancelled = false; failed = false; active = true; cover.hidden = false; canvas.style.visibility = 'hidden'; apply();
+      try { bridge()?.begin(total, engine); } catch { /* not in the Android app */ }
+    },
+    markFailed() { failed = true; },
+    end() {
+      const ok = !cancelled && !failed;
+      try { result = ok && preview.width ? preview.toDataURL('image/jpeg', 0.8) : ''; } catch { result = ''; }
+      active = false; cover.hidden = true; canvas.style.visibility = '';
+      try { bridge()?.finish(ok, ok ? 'Tap to preview your render' : cancelled ? 'Render cancelled' : 'Render failed. Tap to open Anora'); } catch { /* ignore */ }
+    },
+    /** Card shown when the user taps the "render finished" notification. */
+    showResult() {
+      document.getElementById('renderResult')?.remove();
+      const card = document.createElement('div'); card.id = 'renderResult';
+      card.style.cssText = 'position:fixed;inset:0;z-index:40;background:#000c;display:flex;align-items:center;justify-content:center';
+      const box = document.createElement('div'); box.style.cssText = 'background:#202833;border:1px solid #b4f06a;border-radius:14px;padding:12px;max-width:80vw;text-align:center;color:#d5deea;font-size:12px';
+      const title = document.createElement('div'); title.textContent = result ? 'Render finished' : 'No finished render to preview'; title.style.cssText = 'color:#b4f06a;font-weight:700;margin-bottom:6px';
+      box.append(title);
+      if (result) { const img = document.createElement('img'); img.src = result; img.style.cssText = 'max-width:100%;max-height:50vh;border-radius:6px'; box.append(img); }
+      const close = document.createElement('button'); close.textContent = 'Close'; close.style.marginTop = '8px'; close.onclick = () => card.remove();
+      box.append(close); card.append(box); card.onclick = e => { if (e.target === card) card.remove(); }; document.body.append(card);
+    },
     /** Throws once Cancel has been pressed; call at the top of every frame. */
-    check() { if (cancelled) throw new Error('Render cancelled'); },
+    check() { if (!cancelled) { try { if (bridge()?.cancelRequested()) cancelled = true; } catch { /* ignore */ } } if (cancelled) throw new Error('Render cancelled'); },
     cancel() { if (active) cancelled = true; },
     isActive: () => active,
     isConcealed: () => concealed,

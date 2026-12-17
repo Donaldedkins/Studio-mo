@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-17): minimise overlapping floating buttons
+Requested by the owner on 2026-12-17. New `modules/dock-tray.js`, test `tests/dock-tray.test.mjs`; two small hooks in `app.js` (create the tray, mount it at the bottom of the Animation page) and a workflow step. No signing, Gradle or release changes. Branch builds and tests only.
+
 ## Current task (2026-12-16): Filament realism presets
 Requested by the owner on 2026-12-16. New `modules/filament-look.js`, test `tests/filament-look.test.mjs`; edits to `FilamentRenderer.java`, `FilamentSceneBridge.java`, `app.js` (Render panel hooks), `tests/render-engine.test.mjs` (one check) and the workflow (runs the new test). No signing, Gradle or release changes. Branch builds and tests only.
 

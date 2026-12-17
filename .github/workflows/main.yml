@@ -77,6 +77,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/multiselect.test.mjs
       - name: Run graph editor, keyframe and path editing tests
         run: node --experimental-default-type=module --test tests/graph-editor.test.mjs
+      - name: Run floating button tray tests
+        run: node --experimental-default-type=module --test tests/dock-tray.test.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

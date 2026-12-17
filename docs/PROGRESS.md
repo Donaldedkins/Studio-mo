@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-17 - minimise overlapping floating buttons into the Animation tab (who: Claude)
+- Branch: `anora-overlap-minimize` (from `anora-filament-realism-2026-12-16`). Not merged to trunk.
+- Changed: new `modules/dock-tray.js`. A floating control (gizmo size bar, Move/Rotate/Scale pad, operation bar, multiselect exit, update-render, weight painting; any id'd fixed control) is tucked away by double tap or long press, but only when another button is really showing under it. Tucked controls become chips at the very bottom of the Animation tab; tapping a chip restores the control. `app.js`: tray created next to the gizmo style, mounted after the Animation page. Test `tests/dock-tray.test.mjs` added to the workflow.
+- Why: owner reported the gizmo handle buttons covering and blocking buttons that share their screen space.
+- Tested: unit tests for overlap maths and double-tap detection; app.js syntax check. Not phone-tested.
+- Not done / known issues: gizmo ▲ ▼ use long press themselves, so they tuck by double tap only; the ◇+ key button also tucks by long press only (double tap would add two keys). Tucked controls can only be restored from the Animation tab, and reset on app restart.
+- Next: install the CI APK and try the double tap and long press on the right pad.
+
 ## 2026-12-16 - Filament realism presets and HDRI lighting toggle (who: Claude)
 - Branch: `anora-filament-realism-2026-12-16` (from `anora-upgrade-2026-12-15`). Not merged to trunk.
 - Changed: `FilamentRenderer.setLook` / `setHdriLighting` and matching `FilamentSceneBridge` methods: tone mapper (ACES, Filmic, Neutral, Linear), bloom, MSAA 0/2/4, FXAA, AO quality, soft shadows (DPCF), dynamic resolution, and HDRI lighting on/off with a flat ambient fallback. New `modules/filament-look.js` (presets Fast, Balanced, Realistic, Max, Custom; first-run default from `navigator.deviceMemory`) and a "Realism look" + "Lighting" section in the Render panel (every value stays manual). Test `tests/filament-look.test.mjs` is added to the workflow; one source-text check in `tests/render-engine.test.mjs` now accepts `effectiveIbl()`.

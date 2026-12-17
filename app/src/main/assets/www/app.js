@@ -37,6 +37,7 @@ import { eachOwn, parentOf, shown } from './modules/hierarchy.js';
 import { renderTree, hierarchyPage } from './modules/hierarchy-ui.js';
 import { createMultiSelect } from './modules/multiselect.js';
 import { createGizmoStyle } from './modules/gizmo-style.js';
+import { createDockTray } from './modules/dock-tray.js';
 import { createFreeDrag } from './modules/free-drag.js';
 import { createGraphEditor } from './modules/anim/graph-editor.js';
 import { attachKeyDrag, moveKeysAt, dimmed } from './modules/anim/keydrag.js';
@@ -594,6 +595,7 @@ const objectActions = createObjectActions({ scene, camera, orbit, gizmo, objects
   toggleGraph: () => { graph.on = !graph.on; ui(); }, transformMode: mode => setTransformMode(mode) });
 multi = createMultiSelect({ scene, gizmo, state, select, history, say, ui: () => ui() });
 createGizmoStyle({ gizmo });
+const dockTray = createDockTray({ say });
 createFreeDrag({ dom: renderer.domElement, camera, orbit, gizmo, history,
   targets: () => multi.isActive() ? multi.members().map(o => o.root) : (state.selected?.root.visible ? [state.selected.root] : []),
   canStart: () => !!gizmo.object && !editor.o && !objectActions.placing && !rigMode.dragging() && !/Rig|Sculpt|Constraint|Camera/i.test(state.tab),
@@ -2119,7 +2121,7 @@ const pages = {
     title('Tracking workflow');
     note('Feature tracking, camera solving, lens calibration and cleanup are not yet implemented. This panel is reserved for that workflow.');
   },
-  'Animation': basePages.Animate,
+  'Animation': function() { basePages.Animate(); dockTray.mount(panel); },
   'Render': function() {
     title('Viewport render engine');
     note('Active engine: ' + (renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original'));

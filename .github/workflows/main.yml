@@ -57,6 +57,8 @@ jobs:
         run: node --experimental-default-type=module --test tests/animation.test.mjs
       - name: Run render-engine regression tests
         run: node --experimental-default-type=module --test tests/render-engine.test.mjs
+      - name: Run image-to-mesh and keyer tests
+        run: node --experimental-default-type=module --test tests/image-mesh.test.mjs tests/keying.test.mjs
       - name: Run storage and frame-helper tests
         run: node --experimental-default-type=module --test tests/storage.test.mjs tests/frames.test.mjs
       - name: Run Filament live-sync and UI theme tests

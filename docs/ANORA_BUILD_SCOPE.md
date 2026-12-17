@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-17): Image to Mesh tab and chroma key
+Requested by the owner on 2026-12-17. New modules `modules/image-mesh/` and `modules/keying/`, tests `tests/image-mesh.test.mjs` and `tests/keying.test.mjs`; small hooks in `app.js`; the workflow runs the new tests. No signing, Gradle, manifest or release changes. Branch builds and tests only.
+
 ## Current task (2026-12-16): Filament realism presets
 Requested by the owner on 2026-12-16. New `modules/filament-look.js`, test `tests/filament-look.test.mjs`; edits to `FilamentRenderer.java`, `FilamentSceneBridge.java`, `app.js` (Render panel hooks), `tests/render-engine.test.mjs` (one check) and the workflow (runs the new test). No signing, Gradle or release changes. Branch builds and tests only.
 

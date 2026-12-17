@@ -52,6 +52,8 @@ import { createPathEditor } from './modules/path-edit.js';
 import { createMotionPathAdapter } from './modules/anim/motion-path-edit.js';
 import { isMaterialChannel, readMaterial, writeMaterial } from './modules/anim/material.js';
 import { createDriveMode } from './modules/drive/mode.js';
+import { createImageMesh, applyImageUV } from './modules/image-mesh/ui.js';
+import { createKeyPanel } from './modules/keying/ui.js';
 import { createFilamentPreview, drawOverFilament } from './modules/filament-preview.js';
 import { lookControls, applyPreset, normalizeLook, lookArgs, hdriArgs, presetForDevice, LIGHT_DEFAULTS } from './modules/filament-look.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
@@ -498,8 +500,11 @@ function mediaPlane(texture, w, h, name) {
 async function importImage([file]) {
   const url = URL.createObjectURL(file);
   const t = await new THREE.TextureLoader().loadAsync(url);
-  mediaPlane(t, t.image.width, t.image.height, 'Image').url = url;
+  const o = mediaPlane(t, t.image.width, t.image.height, 'Image');
+  o.url = url;
+  return o;
 }
+const importImageObject = file => importImage([file]);
 async function importVideo([file]) {
   const video = document.createElement('video');
   const url = URL.createObjectURL(file);
@@ -524,6 +529,7 @@ function rebuild(o) {
   o.root.geometry.dispose();
   o.root.geometry = geometry;
   o.faceOfTri = faceOfTri;
+  if (o.imageMesh) applyImageUV(geometry, o.imageMesh); // edits keep the picture mapped
 }
 const editor = createEditor({ camera, canvas: renderer.domElement, gizmo, say, rebuild, history, ui: () => ui() });
 function booleanWith(otherId, op) {
@@ -1965,7 +1971,8 @@ const basePages = {
     slider('Strength', env, 'intensity', 0, 3, 0.05, applyEnvironment);
     slider('Rotation', env, 'rotation', -180, 180, 1, applyEnvironment);
     const o = state.selected;
-    if (!o || o.kind === 'media') return note('Select a shape or model to edit its material.');
+    if (o?.kind === 'media') return keyPanel({ title, note, button, toggle, slider, choose, panel }, o);
+    if (!o) return note('Select a shape or model to edit its material.');
     if (o.kind === 'prim') toggle('Preview on a ball', state, 'preview');
     upgradeMaterials(o);
     const mats = materialsOf(o), m = mats[0];
@@ -2083,6 +2090,8 @@ function frameRangeControls() {
   button('Use whole animation', () => { renderConfig.range = { from: null, to: null }; ui(); });
   note('Applies to MP4 and PNG sequence. For frames past ' + time.frames + ', raise Length (frames) in Animation.');
 }
+const imageMesh = createImageMesh({ M, state, objects, say, pickFiles, newMaterial, shape, add, ui, createCamera, importImageObject });
+const keyPanel = createKeyPanel({ say, pickFiles, ui });
 const pages = {
   'Material': basePages.Material,
   'Solid': function() {
@@ -2155,7 +2164,8 @@ const pages = {
     button('Render still image (1080p)',()=>exportImage(false));button('Shadow catcher PNG',()=>exportImage(true));button('PNG sequence (ZIP)',exportSequence);
     title('Lighting');note('Use Material mode for environment lighting controls.');
   },
-  'Lighting': function() { basePages.Scene({ noAdd: true }); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); }
+  'Lighting': function() { basePages.Scene({ noAdd: true }); title('Lighting'); basePages.Light(); title('Camera'); basePages.Camera(); },
+  'Image to Mesh': function() { imageMesh.page({ title, note, button, toggle, slider, choose }); }
 };
 $('renderEngineLabel').textContent = renderEngineState.selected === 'filament' ? 'Google Filament' : 'Anora Original';
 $('renderEngineClose').addEventListener('click', () => $('renderEnginePad').hidden = true);
@@ -2283,7 +2293,7 @@ function projectSnapshot() {
     objects:objects.filter(o=>o.kind!=='media').map(o=>o.kind==='model'||o.kind==='group'?({...sceneObjects.pack(o,library),drive:driveMode.save(o)}):o.kind==='lamp'?({...sceneObjects.common(o),kind:'lamp',id:o.id,name:o.name,lamp:packLamp(o),position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray()}):o.kind==='camera'?({
       ...sceneObjects.common(o),kind:'camera',id:o.id,name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
     }):({
-      ...sceneObjects.common(o),kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),drive:driveMode.save(o),
+      ...sceneObjects.common(o),kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),drive:driveMode.save(o),imageMesh:imageMesh.pack(o),
       position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
       material: {color:o.root.material.color?.getHex?.() ?? 0xc8c8c8,roughness:o.root.material.roughness ?? .4,metalness:o.root.material.metalness ?? 0}
     }))
@@ -2330,6 +2340,7 @@ function restoreProject(data) {
     o.root.rotation.fromArray(item.rotation||[0,0,0]);
     o.root.scale.fromArray(item.scale||[1,1,1]);
     rigMode.load(o,item.rig);
+    if(item.imageMesh)imageMesh.unpack(o,item.imageMesh);
     restored.push(o);
   }
   sceneObjects.relink(data.objects, idMap);

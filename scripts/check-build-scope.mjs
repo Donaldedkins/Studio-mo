@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 const allowed = new Set([
   'app/src/main/assets/www/app.js',
   'app/src/main/assets/www/anim.js',
+  // Bevel tool and polygon limit hooks in Edit mode (owner request, 2026-12-20).
+  'app/src/main/assets/www/editor.js',
   'tests/animation.test.mjs',
   'app/src/main/assets/www/index.html',
   'app/src/main/java/com/studio/m0/MainActivity.java',

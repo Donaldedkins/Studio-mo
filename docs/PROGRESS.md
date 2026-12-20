@@ -6,6 +6,7 @@
 - Why: owner request 2026-12-20.
 - Tested: 4 new test files (bevel closed-mesh and Euler checks over 1-16 segment counts, profile maths; retopology and UV; paint buffer; limits; pill timing) plus all existing tests, 205 passing; `node --check` on `app.js` and `editor.js`. Not run in a browser or on a phone.
 - Not done / known issues: the new polygon limits are estimates, not measured on an S8+; Boolean keeps its own 12,000-face limit; retopologize is blocked on rigged shapes; imported models keep their own UVs (no unwrap/retopo for them yet) but can be painted; paint on very large textures is slower; bevel needs edges shared by two faces and clean fans; custom bevel profile drawing has no UI yet; Filament shows painted textures after its normal live refresh, untested.
+- Build note: first CI run (50669437594) passed all tests but the scope check blocked `editor.js`; it is now allowlisted for this task (owner asked for bevel in modeling).
 - Next: phone test, tune the limits from real measurements, bevel profile drawing UI.
 
 ## 2026-12-17 - Image to Mesh tab and Corridor Key style chroma key (who: Claude)

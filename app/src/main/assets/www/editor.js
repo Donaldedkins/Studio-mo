@@ -1,6 +1,8 @@
 // Touch mesh editing: pick points, edges or faces, move them with T/S/R, run live tools.
 import * as THREE from 'three';
 import * as M from './mesh.js';
+import { maxFaces, overLimitMessage } from './modules/modeling/limits.js';
+import { BEVEL_SLIDERS, applyBevelValues } from './modules/modeling/bevel.js';
 
 export function createEditor({ camera, canvas, gizmo, say, rebuild, history, ui }) {
   const ed = { o: null, mode: 'face', sel: new Set(), op: null };
@@ -190,7 +192,7 @@ export function createEditor({ camera, canvas, gizmo, say, rebuild, history, ui 
     const before = M.clone(mesh());
     try {
       const next = fn(mesh());
-      if (mesh().f.length > 20000) throw new Error('Mesh got too dense');
+      if (mesh().f.length > maxFaces()) throw new Error(overLimitMessage(mesh().f.length));
       ed.sel = next || new Set();
       rebuild(ed.o);
       commit(before);
@@ -208,7 +210,7 @@ export function createEditor({ camera, canvas, gizmo, say, rebuild, history, ui 
     ed.o.mesh = M.clone(op.base);
     try {
       op.apply(mesh(), op.values);
-      if (mesh().f.length > 20000) throw new Error('Mesh got too dense');
+      if (mesh().f.length > maxFaces()) throw new Error(overLimitMessage(mesh().f.length));
       op.failed = false;
     } catch (e) {
       ed.o.mesh = M.clone(op.base);
@@ -241,7 +243,7 @@ export function createEditor({ camera, canvas, gizmo, say, rebuild, history, ui 
     if (ed.op) return;
     let e = ed.edges();
     if (!e.size) { e = new Set(M.edgesOf(mesh()).keys()); say('Nothing selected: bevelling every edge'); }
-    start('Bevel', [['width', 0, 0.4, 0.08, 0.005], ['segments', 1, 12, 1, 1]], (m, v) => M.bevel(m, e, v.width, v.segments));
+    start('Bevel', BEVEL_SLIDERS, (m, v) => applyBevelValues(m, e, v));
   };
   ed.slice = () => {
     if (ed.op) return;
@@ -298,11 +300,11 @@ export function createEditor({ camera, canvas, gizmo, say, rebuild, history, ui 
     box.style.display = op ? 'flex' : 'none';
     if (!op) return;
     box.append(Object.assign(document.createElement('b'), { textContent: op.waiting ? 'Loop cut: tap an edge' : op.name }));
-    for (const [name, min, max, , step] of op.sliders || []) {
+    for (const [name, min, max, , step, names] of op.sliders || []) {
       const label = document.createElement('label'), text = document.createElement('span'), input = document.createElement('input');
       Object.assign(input, { type: 'range', min, max, step });
       input.value = op.values[name];
-      const show = () => text.textContent = name + ' ' + +(+op.values[name]).toFixed(3);
+      const show = () => text.textContent = name + ' ' + (names ? names[Math.round(op.values[name])] ?? op.values[name] : +(+op.values[name]).toFixed(3));
       input.oninput = () => { op.values[name] = +input.value; show(); preview(); };
       show();
       label.append(text, input);

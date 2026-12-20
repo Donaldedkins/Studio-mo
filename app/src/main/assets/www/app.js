@@ -54,6 +54,9 @@ import { isMaterialChannel, readMaterial, writeMaterial } from './modules/anim/m
 import { createDriveMode } from './modules/drive/mode.js';
 import { createImageMesh, applyImageUV } from './modules/image-mesh/ui.js';
 import { createKeyPanel } from './modules/keying/ui.js';
+import { createTextureTools, applyCornerUV } from './modules/texture/ui.js';
+import { createCameraJump } from './modules/camera-jump.js';
+import { maxFaces, setMaxFaces, polyStatus, MIN_CAP, MAX_CAP } from './modules/modeling/limits.js';
 import { createFilamentPreview, drawOverFilament } from './modules/filament-preview.js';
 import { lookControls, applyPreset, normalizeLook, lookArgs, hdriArgs, presetForDevice, LIGHT_DEFAULTS } from './modules/filament-look.js';
 import { tracks, setKey, evaluate, EASE, exportFrameCount, closestEuler, snapshotTracks, restoreTracks } from './anim.js';
@@ -163,7 +166,9 @@ async function dofPreviewFilament(o){
   }catch(e){say('Blur preview failed: '+e.message);}
   finally{gizmoHelper.visible=gh;busy=false;syncFilamentCamera();}
 }
+let cameraJump=null,textureTools=null; // created once the whole page exists
 function cameraView(o){
+ cameraJump?.hide();
  if(!o||o.kind!=='camera')return say('Select a camera first');
  if(activeViewportCameraId!==null)syncCameraObject();
  else cameraBookmark={position:camera.position.clone(),quaternion:camera.quaternion.clone(),target:orbit.target.clone(),fov:camera.fov,aspect:camera.aspect};
@@ -397,6 +402,7 @@ function select(o) {
   gizmo.detach();
   if (o) gizmo.attach(o.root);
   ui();
+  cameraJump?.onSelect(o);
 }
 function remove(o) { sceneObjects.remove(o); }
 function duplicate(o) {
@@ -529,6 +535,7 @@ function rebuild(o) {
   o.root.geometry.dispose();
   o.root.geometry = geometry;
   o.faceOfTri = faceOfTri;
+  if (o.uvCorners) applyCornerUV(M, geometry, o); // an unwrapped layout survives edits that keep the face count
   if (o.imageMesh) applyImageUV(geometry, o.imageMesh); // edits keep the picture mapped
 }
 const editor = createEditor({ camera, canvas: renderer.domElement, gizmo, say, rebuild, history, ui: () => ui() });
@@ -1954,6 +1961,14 @@ const basePages = {
     button('Subdivide', () => { const f = editor.faces(); if (!f.size) return say('Select faces first'); editor.run(m => { editor.mode = 'face'; return M.subdivide(m, f); }); ui(); });
     button('Merge', () => { const v = editor.verts(); editor.run(m => M.merge(m, v)); });
     button('Delete faces', () => { const f = editor.faces(); if (!f.size) return say('Select faces first'); editor.run(m => M.deleteFaces(m, f)); });
+    title('Polygon limit');
+    {
+      const faces = o.mesh.f.length, cap = { n: maxFaces() }, st = polyStatus(faces, cap.n);
+      note(`${faces.toLocaleString()} of ${cap.n.toLocaleString()} polygons · ${st.text}`).style.color = st.color;
+      slider('Polygon limit', cap, 'n', MIN_CAP, MAX_CAP, 1000, () => { setMaxFaces(cap.n); ui(); });
+      button('Use the device default limit', () => { setMaxFaces(null); ui(); });
+      note('Tools stop instead of crashing when a result would go over the limit. Raise it only if your phone stays smooth; Booleans keep their own 12,000-face limit.');
+    }
     title('Boolean');
     const others = objects.filter(x => x !== o && editable(x));
     if (!others.length) return note('Add a second shape (Scene tab), overlap it, then select this one again.');
@@ -1999,6 +2014,7 @@ const basePages = {
       all(x => { x.map = x.normalMap = x.roughnessMap = x.metalnessMap = x.emissiveMap = null; x.emissive.set(0); })();
       ui();
     });
+    textureTools.page({ title, note, button, toggle, slider, choose }, o);
   },
   Light() {
     slider('Direction', light, 'az', -180, 180, 1);
@@ -2090,6 +2106,9 @@ function frameRangeControls() {
   button('Use whole animation', () => { renderConfig.range = { from: null, to: null }; ui(); });
   note('Applies to MP4 and PNG sequence. For frames past ' + time.frames + ', raise Length (frames) in Animation.');
 }
+textureTools = createTextureTools({ M, state, say, ui: () => ui(), rebuild, history, dom: renderer.domElement, camera, orbit, gizmo, select, materialsOf, pickFiles, panel,
+  hasRig: o => !!o.rig, editable, undo: () => undo(), editorBusy: () => !!editor.op });
+cameraJump = createCameraJump({ enter: cameraView, inView: o => activeViewportCameraId === o.id });
 const imageMesh = createImageMesh({ M, state, objects, say, pickFiles, newMaterial, shape, add, ui, createCamera, importImageObject });
 const keyPanel = createKeyPanel({ say, pickFiles, ui });
 const pages = {
@@ -2241,6 +2260,7 @@ function ui() {
     if (state.selected) gizmo.attach(state.selected.root);
   }
   syncPreview();
+  textureTools?.sync();
   panel.replaceChildren();
   for (const b of $('tabs').children) b.className = b.textContent === state.tab ? 'on' : '';
   $('modeSelect').value=state.tab;
@@ -2293,7 +2313,7 @@ function projectSnapshot() {
     objects:objects.filter(o=>o.kind!=='media').map(o=>o.kind==='model'||o.kind==='group'?({...sceneObjects.pack(o,library),drive:driveMode.save(o)}):o.kind==='lamp'?({...sceneObjects.common(o),kind:'lamp',id:o.id,name:o.name,lamp:packLamp(o),position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray()}):o.kind==='camera'?({
       ...sceneObjects.common(o),kind:'camera',id:o.id,name:o.name,position:o.root.position.toArray(),quaternion:o.root.quaternion.toArray(),isRenderCamera:o.id===renderCameraId,cameraSettings:{...(o.cameraSettings||cameraDefaults)}
     }):({
-      ...sceneObjects.common(o),kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),drive:driveMode.save(o),imageMesh:imageMesh.pack(o),
+      ...sceneObjects.common(o),kind:'prim',id:o.id,name:o.name,mesh:M.clone(o.mesh),rig:rigMode.save(o),drive:driveMode.save(o),imageMesh:imageMesh.pack(o),tex:textureTools.pack(o),
       position:o.root.position.toArray(),rotation:o.root.rotation.toArray(),scale:o.root.scale.toArray(),
       material: {color:o.root.material.color?.getHex?.() ?? 0xc8c8c8,roughness:o.root.material.roughness ?? .4,metalness:o.root.material.metalness ?? 0}
     }))
@@ -2341,6 +2361,7 @@ function restoreProject(data) {
     o.root.scale.fromArray(item.scale||[1,1,1]);
     rigMode.load(o,item.rig);
     if(item.imageMesh)imageMesh.unpack(o,item.imageMesh);
+    if(item.tex)textureTools.unpack(o,item.tex);
     restored.push(o);
   }
   sceneObjects.relink(data.objects, idMap);

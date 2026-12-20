@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-20): bevel, texture tools, polygon limit, camera-view pop-up
+Requested by the owner on 2026-12-20. New modules `modules/modeling/` (`bevel.js`, `limits.js`), `modules/texture/` (`uv.js`, `retopo.js`, `paint.js`, `ui.js`), `modules/camera-jump.js`; tests `bevel`, `retopo-uv`, `paint-limits`, `camera-jump`; small hooks in `app.js` and `editor.js`; the workflow runs the new tests. No signing, Gradle, manifest or release changes. Branch builds and tests only.
+
 ## Current task (2026-12-17): Image to Mesh tab and chroma key
 Requested by the owner on 2026-12-17. New modules `modules/image-mesh/` and `modules/keying/`, tests `tests/image-mesh.test.mjs` and `tests/keying.test.mjs`; small hooks in `app.js`; the workflow runs the new tests. No signing, Gradle, manifest or release changes. Branch builds and tests only.
 

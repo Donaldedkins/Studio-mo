@@ -48,6 +48,7 @@ import { sceneSignature } from './modules/render-static.js';
 import { createRenderTimer } from './modules/render-timing.js';
 const renderTimer = createRenderTimer();
 import { createRenderCover } from './modules/render-cover.js';
+import { fastConfig, createFastVideo } from './modules/video-fast.js';
 import { createDofPost, wantsDof, bokehAperture } from './modules/dof-post.js';
 import { LAMP_TYPES, COLORS, createLamp, rebuildLamp, packLamp } from './modules/lamps.js';
 import { createPathEditor } from './modules/path-edit.js';
@@ -1721,7 +1722,7 @@ async function exportMp4() {
   const oldTime=time.t, oldPixelRatio=renderer.getPixelRatio(), oldSize=renderer.getSize(new THREE.Vector2());
   const oldBackground=scene.background, oldClearAlpha=renderer.getClearAlpha(), oldClearColor=renderer.getClearColor(new THREE.Color()).clone();
   const shadowRestore=[];
-  let started=false, failed=null;
+  let started=false, failed=null, fast=null;
   try {
     renderer.setPixelRatio(1);
     renderer.setSize(width,height,false);
@@ -1732,8 +1733,10 @@ async function exportMp4() {
       for(const o of objects) for(const m of materialsOf(o)){shadowRestore.push([m,m.colorWrite]);m.colorWrite=false;}
     }
     const bitrate=Math.max(1800000,Math.min(12000000,Math.round(width*height*fps*0.09)));
-    if(!AndroidSaver.startVideo(width,height,fps,bitrate)) throw new Error('Android could not start the MP4 encoder.');
+    const config=await fastConfig(width,height,fps,bitrate);
+    if(!(config?AndroidSaver.startChunkVideo(width,height,fps):AndroidSaver.startVideo(width,height,fps,bitrate))) throw new Error('Android could not start the MP4 encoder.');
     started=true;
+    if(config)fast=createFastVideo(config);
     const gl=renderer.getContext();
     const pixels=new Uint8Array(width*height*4);
     const sampleCount=renderConfig.motionBlur?renderConfig.samples:1;
@@ -1743,6 +1746,7 @@ async function exportMp4() {
     for(let frame=0;frame<count;frame++){
       renderCover.check();accum.reset();renderTimer.frame();
       const samples=sampleCount>1?blurOffsets(sampleCount,0.5,frame):[0];
+      const direct=fast&&sampleCount===1;
       let lastSig=null,pending=0;
       const flush=()=>{if(pending)renderTimer.run('blend',()=>accum.add(pixels,pending));pending=0;};
       for(const offset of samples){
@@ -1757,22 +1761,32 @@ async function exportMp4() {
         });
         objects.forEach(o=>{if(o.video)o.root.material.map.needsUpdate=true;});
         renderTimer.run('draw',()=>renderFinalFrame(width,height));
+        if(direct){ // hand the canvas to the encoder before anything yields
+          renderCover.showCanvas(renderer.domElement);
+          await fast.addCanvas(renderer.domElement);
+          continue;
+        }
         renderTimer.run('readback',()=>gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels));
         pending=1;
       }
-      flush();
-      renderTimer.run('blend',()=>accum.result(finalPixels));
-      renderCover.showPixels(finalPixels,width,height);
-      if(!renderTimer.run('encode',()=>AndroidSaver.addVideoFrame(base64(finalPixels))))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
+      if(!direct){
+        flush();
+        renderTimer.run('blend',()=>accum.result(finalPixels));
+        renderCover.showPixels(finalPixels,width,height);
+        if(fast)await fast.addPixels(finalPixels);
+        else if(!renderTimer.run('encode',()=>AndroidSaver.addVideoFrame(base64(finalPixels))))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
+      }
       say('Encoding MP4 · '+(frame+1)+' / '+count);
       monitor.progress(frame+1,count);
       await new Promise(resolve=>setTimeout(resolve,0));
     }
+    if(fast)await fast.finish();
     if(!AndroidSaver.finishVideo())throw new Error('MP4 finalization failed.');
     started=false;
-    say('MP4 encoded. '+renderTimer.text()+' Choose a location to save it.');
+    say('MP4 encoded'+(fast?' (fast path). ':' (classic path). ')+renderTimer.text()+' Choose a location to save it.');
   } catch(e) {
     failed=e;renderCover.markFailed();
+    if(fast && !/cancelled/i.test(e?.message))fast.close();
     if(started && AndroidSaver.cancelVideo) AndroidSaver.cancelVideo();
     say('Video render failed: '+(e?.message||e));
   } finally {

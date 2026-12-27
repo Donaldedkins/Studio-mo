@@ -60,7 +60,7 @@ jobs:
       - name: Run image-to-mesh and keyer tests
         run: node --experimental-default-type=module --test tests/image-mesh.test.mjs tests/keying.test.mjs
       - name: Run storage and frame-helper tests
-        run: node --experimental-default-type=module --test tests/storage.test.mjs tests/frames.test.mjs
+        run: node --experimental-default-type=module --test tests/storage.test.mjs tests/frames.test.mjs tests/video-fast.test.mjs
       - name: Run Filament live-sync and UI theme tests
         run: node --experimental-default-type=module --test tests/filament-live.test.mjs tests/filament-link.test.mjs tests/ui-theme.test.mjs tests/filament-look.test.mjs
       - name: Run Rigging tests

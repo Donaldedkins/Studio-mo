@@ -270,6 +270,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean startChunkVideo(int width, int height, int fps) {
+            return MainActivity.this.startChunkVideo(width, height, fps);
+        }
+
+        @JavascriptInterface
+        public boolean addVideoChunk(String base64, double ptsUs, boolean key) {
+            return MainActivity.this.addVideoChunk(base64, (long) ptsUs, key);
+        }
+
+        @JavascriptInterface
         public boolean finishVideo() {
             return MainActivity.this.finishVideo();
         }
@@ -316,6 +326,66 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean chunkMode;
+
+    /** Muxer only: the WebView has already encoded the H.264 (Annex B) chunks. */
+    public synchronized boolean startChunkVideo(int width, int height, int fps) {
+        try {
+            stopVideoEncoder(false);
+            videoWidth = width;
+            videoHeight = height;
+            videoFps = Math.max(1, Math.min(60, fps));
+            File out = new File(getCacheDir(), "anora-video.mp4");
+            if (out.exists()) out.delete();
+            videoMuxer = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            chunkMode = true;
+            saveFile = out;
+            return true;
+        } catch (Exception e) {
+            stopVideoEncoder(false);
+            return false;
+        }
+    }
+
+    public synchronized boolean addVideoChunk(String base64, long ptsUs, boolean key) {
+        try {
+            if (!chunkMode || videoMuxer == null) throw new IOException("No video export is active");
+            byte[] data = Base64.decode(base64, Base64.DEFAULT);
+            if (!videoMuxerStarted) {
+                // The first key chunk carries SPS and PPS, which the MP4 track header needs.
+                byte[] sps = findNal(data, 7), pps = findNal(data, 8);
+                if (!key || sps == null || pps == null) throw new IOException("Video stream has no header");
+                MediaFormat format = MediaFormat.createVideoFormat("video/avc", videoWidth, videoHeight);
+                format.setByteBuffer("csd-0", ByteBuffer.wrap(sps));
+                format.setByteBuffer("csd-1", ByteBuffer.wrap(pps));
+                videoTrack = videoMuxer.addTrack(format);
+                videoMuxer.start();
+                videoMuxerStarted = true;
+            }
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            info.set(0, data.length, ptsUs, key ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+            videoMuxer.writeSampleData(videoTrack, ByteBuffer.wrap(data), info);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** The NAL unit of the given type, with a four-byte start code, or null. */
+    private static byte[] findNal(byte[] d, int type) {
+        for (int i = 0; i + 3 < d.length; i++) {
+            if (d[i] != 0 || d[i + 1] != 0 || d[i + 2] != 1 || (d[i + 3] & 31) != type) continue;
+            int end = i + 3;
+            while (end + 2 < d.length && !(d[end] == 0 && d[end + 1] == 0 && (d[end + 2] == 1 || d[end + 2] == 0))) end++;
+            if (end + 2 >= d.length) end = d.length;
+            byte[] nal = new byte[end - i + 1];
+            nal[3] = 1;
+            System.arraycopy(d, i + 3, nal, 4, end - i - 3);
+            return nal;
+        }
+        return null;
+    }
+
     @JavascriptInterface
     public synchronized boolean addVideoFrame(String base64Rgba) {
         try {
@@ -341,13 +411,18 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public synchronized boolean finishVideo() {
         try {
-            if (videoEncoder == null) throw new IOException("No video export is active");
-            videoEncoder.queueInputBuffer(awaitInputBuffer(), 0, 0,
-                    videoFrameIndex * 1000000L / videoFps, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-            drainVideoEncoder(true);
-            videoEncoder.stop();
-            videoEncoder.release();
-            videoEncoder = null;
+            if (chunkMode) {
+                if (!videoMuxerStarted) throw new IOException("No frames were written");
+            } else {
+                if (videoEncoder == null) throw new IOException("No video export is active");
+                videoEncoder.queueInputBuffer(awaitInputBuffer(), 0, 0,
+                        videoFrameIndex * 1000000L / videoFps, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                drainVideoEncoder(true);
+                videoEncoder.stop();
+                videoEncoder.release();
+                videoEncoder = null;
+            }
+            chunkMode = false;
             if (videoMuxerStarted) videoMuxer.stop();
             videoMuxer.release();
             videoMuxer = null;
@@ -443,7 +518,7 @@ public class MainActivity extends Activity {
     private void stopVideoEncoder(boolean finish) {
         try { if (videoEncoder != null) { videoEncoder.stop(); videoEncoder.release(); } } catch (Exception ignored) {}
         try { if (videoMuxer != null) videoMuxer.release(); } catch (Exception ignored) {}
-        videoEncoder = null; videoMuxer = null; videoMuxerStarted = false; videoTrack = -1;
+        videoEncoder = null; videoMuxer = null; videoMuxerStarted = false; videoTrack = -1; chunkMode = false;
     }
 
     @Override

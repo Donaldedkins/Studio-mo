@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-27 - Faster MP4 export (who: Claude)
+- Branch: `anora-fast-mp4-2026-12-27` (from `anora-ux-overlap-fix-2026-12-27`).
+- Changed: new `modules/video-fast.js` (WebCodecs H.264 from the canvas); `MainActivity` only muxes the chunks; `exportMp4` falls back to the classic path when unsupported.
+- Why: owner reported slow rendered export and has production deadlines.
+- Tested: Node tests and syntax checks. Not run on a phone; speed gain not measured.
+- Not done / known issues: Filament MP4 export is unchanged. Motion blur still reads pixels back. After a fast-path failure, export again to use the classic path.
+- Next: compare export time and picture on a phone.
+
 ## 2026-12-27 - Floating controls no longer cover each other (who: Claude)
 - Branch: `anora-ux-overlap-fix-2026-12-27` (from `anora-bevel-uv-paint-2026-12-20`).
 - Changed: new `modules/ui-layout.js` (the tool OK/Cancel bar, Timelines sheet and popups take priority; other floating controls are put away while they are open; OK/Cancel sit on the top line of the bar); side panels stop above the bottom buttons; "Close graph" button; camera pill moved below the stats; narrow-screen top bar keeps Save visible; new `tests/ui-layout.test.mjs`.

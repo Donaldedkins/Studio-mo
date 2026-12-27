@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-27 - Floating controls no longer cover each other (who: Claude)
+- Branch: `anora-ux-overlap-fix-2026-12-27` (from `anora-bevel-uv-paint-2026-12-20`).
+- Changed: new `modules/ui-layout.js` (the tool OK/Cancel bar, Timelines sheet and popups take priority; other floating controls are put away while they are open; OK/Cancel sit on the top line of the bar); side panels stop above the bottom buttons; "Close graph" button; camera pill moved below the stats; narrow-screen top bar keeps Save visible; new `tests/ui-layout.test.mjs`.
+- Why: owner reported OK and other buttons hidden during loop cut, bevel and other temporary tools.
+- Tested: headless Chrome at 640x360, 740x360 and 846x412 with an automated covered/cut-off button check over the modes and the tool popups; Node tests. Not tested on a phone.
+- Not done / known issues: not every dialog was checked (file browser, import flows, car driver, keyer, render progress). `anora-overlap-minimize` (tuck-away tray) is still unmerged and not included.
+- Next: phone test, then merge to `anora-trunk`.
+
 ## 2026-12-20 - Bevel, UV unwrap, retopologize, texture paint, polygon limit, camera-view pop-up (who: Claude)
 - Branch: `anora-bevel-uv-paint-2026-12-20` (from `anora-image-to-mesh-2026-12-17`). Not merged to trunk.
 - Changed: `modules/modeling/bevel.js` replaces the simple chamfer: amount with Offset/Width/Depth/Percent, segments 1-16 (1 = chamfer), shape 0-1 (0.5 round, 0.25 flat, below concave, above convex), Superellipse / Stair-step / Moulding profiles (custom point lists supported in code), clamp overlap, closed corners where several chosen edges meet; Edit-mode Bevel tool uses it (slider names for choice values). `modules/modeling/limits.js`: polygon cap raised from 20,000 to a device-based default (30k-150k by memory), adjustable 5k-250k in Edit mode ("Polygon limit", saved on the device) with a colour status line. `modules/texture/uv.js` smart UV unwrap (angle-limited islands, flattened, packed with one shared scale) and box reset; `retopo.js` isotropic remesh to a target polygon count (keeps hard edges and open borders, snaps to the original surface, optional quads, cancellable) and optionally unwraps afterwards; `paint.js` + `ui.js` texture paint in the Material tab (colour/roughness/metallic/emission slots, brush size/hardness/opacity/flow, normal/multiply/add/erase/smudge, fill, colour pick, hue/saturation/brightness/contrast/invert, load picture, texture size, undo/redo tied to Anora's Undo). UV layouts and painted textures are saved in the project. `modules/camera-jump.js`: a small "Camera view" pill at the top of the viewport when a camera is selected; vanishes after 3 s, on tap, or when the selection changes.

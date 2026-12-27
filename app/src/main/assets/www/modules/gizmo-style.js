@@ -102,6 +102,7 @@ export function createGizmoStyle({ gizmo, host = document.body, store = globalTh
   cfg.onclick = () => {
     if (card) { card.remove(); card = null; return; }
     card = document.createElement('div');
+    card.id = 'gizmoCard';
     card.style.cssText = 'position:fixed;right:10px;bottom:calc(var(--timeline-height,44px) + 52px);z-index:14;width:190px;padding:10px;background:#202833f2;border:1px solid #b4f06a;border-radius:12px;font-size:11px';
     const title = document.createElement('div'); title.textContent = 'Gizmo style'; title.style.cssText = 'color:#b4f06a;margin-bottom:6px;font-weight:700';
     card.append(title);

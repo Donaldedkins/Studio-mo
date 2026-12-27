@@ -24,6 +24,8 @@ import { resolveRange, outputTime } from './modules/render-range.js';
 import { liveName, objectSignature } from './modules/filament-live.js';
 import { createFilamentLink, textureCapFor } from './modules/filament-link.js';
 import './modules/ui-theme.js';
+import { initLayout } from './modules/ui-layout.js';
+initLayout(document, { closeGraph: () => { graph.on = false; ui(); } });
 import { textureLibrary } from './modules/model-data.js';
 import { createRigMode } from './modules/rig/mode.js';
 import { expandFiles, mainModel } from './modules/import/zip.js';

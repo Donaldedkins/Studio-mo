@@ -7,7 +7,7 @@ function domPill(o, onTap) {
   const b = document.createElement('button');
   b.textContent = '🎥 Camera view';
   b.setAttribute('aria-label', 'Jump into camera view of ' + (o.name || 'camera'));
-  const top = (document.getElementById('top')?.getBoundingClientRect().bottom ?? 44) + 8;
+  const top = (document.getElementById('top')?.getBoundingClientRect().bottom ?? 44) + 40; // below the stats readout
   b.style.cssText = `position:fixed;left:50%;top:${top}px;transform:translateX(-50%);z-index:40;padding:6px 12px;font:600 12px system-ui;`
     + 'color:#fff;background:#1d6fe8;border:0;border-radius:999px;box-shadow:0 4px 14px #0007;opacity:0;transition:opacity .2s;touch-action:manipulation;width:auto';
   b.onclick = e => { e.stopPropagation(); onTap(); };

@@ -238,6 +238,7 @@ function renderFinalFrame(width,height){
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
+let exportShadow = 0; // shadow map size forced during a high quality export
 Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 30 });
 sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.02;
@@ -258,7 +259,7 @@ const cam = { focal: 35, iso: 100, shutter: 60, f: 2.8, dof: false, focus: 5 };
 const env = { name: 'studio', intensity: 1, rotation: 0, show: false };
 const prefs = Object.assign({quality:'balanced', shadows:true, resolution:'0.8', diagnostics:true, remember:true}, (()=>{try{return JSON.parse(localStorage.getItem('anora.v04.preferences')||'{}')}catch{return {}}})());
 const time = { t: 0, fps: 24, frames: 120, playing: false };
-const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, samples: 4, shadowCatcher: false, range: { from: null, to: null } };
+const renderConfig = { fps: 30, size: '1280x720', motionBlur: false, highQuality: false, samples: 4, shadowCatcher: false, range: { from: null, to: null } };
 // Always start on the known-good renderer. Native Filament requires an explicit in-session selection.
 const renderEngineState = { selected: 'original' };
 
@@ -1212,7 +1213,7 @@ function applySettings() {
   sun.position.set(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)).multiplyScalar(12);
   sun.intensity = light.power;
   renderer.shadowMap.enabled = !!prefs.shadows;
-  sun.shadow.mapSize.setScalar(prefs.quality === 'high' ? 1024 : prefs.quality === 'low' ? 256 : 512);
+  sun.shadow.mapSize.setScalar(exportShadow || (prefs.quality === 'high' ? 1024 : prefs.quality === 'low' ? 256 : 512));
   sun.color.setRGB(1, 1 - 0.12 * light.warmth, 1 - 0.5 * light.warmth);
   sun.shadow.radius = light.soft;
 }
@@ -1603,24 +1604,29 @@ async function exportFilamentMp4() {
   if(!renderCameraObject())return say('Add a camera before rendering MP4.');
   if(await ask(`Render ${videoLabel(range,count,fps)} at ${width}×${height} with Google Filament?`,['Render MP4','Cancel'])!=='Render MP4')return;
   setPlaying(false);busy=true;hideHelpers();renderCover.begin(count,'filament');
-  const old=time.t;let started=false,failed=null;
+  const old=time.t;let started=false,failed=null,fast=null;
   try {
-    const bitrate=Math.max(1800000,Math.min(12000000,Math.round(width*height*fps*0.09)));
-    if(!AndroidSaver.startVideo(width,height,fps,bitrate))throw new Error('Android could not start the MP4 encoder.');
+    const bitrate=videoBitrate(width,height,fps);
+    const config=await fastConfig(width,height,fps,bitrate);
+    if(!(config?AndroidSaver.startChunkVideo(width,height,fps):AndroidSaver.startVideo(width,height,fps,bitrate)))throw new Error('Android could not start the MP4 encoder.');
     started=true;
+    if(config)fast=createFastVideo(config);
     for(let frame=0;frame<count;frame++){
       renderCover.check();
       monitor.progress(frame+1,count);
       const canvas=await captureFilamentFrame(width,height,range,outputTime(range,frame,time.fps,fps),fps);
       renderCover.showCanvas(canvas);
-      if(!AndroidSaver.addVideoFrame(canvasRgbaBottomUp(canvas)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
+      if(fast)await fast.addCanvas(canvas);
+      else if(!AndroidSaver.addVideoFrame(canvasRgbaBottomUp(canvas)))throw new Error('MP4 encoder rejected frame '+(frame+1)+'.');
       say('Filament MP4 · '+(frame+1)+' / '+count);
       await new Promise(resolve=>setTimeout(resolve,0));
     }
+    if(fast)await fast.finish();
     if(!AndroidSaver.finishVideo())throw new Error('MP4 finalization failed.');
     started=false;say('Filament MP4 ready. Choose a location to save it.');
   } catch(error) {
     failed=error;renderCover.markFailed();
+    if(fast&&!/cancelled/i.test(error.message))fast.close();
     if(started&&AndroidSaver.cancelVideo)AndroidSaver.cancelVideo();
     say('Filament MP4 export failed: '+error.message);
   } finally {
@@ -1705,6 +1711,10 @@ async function exportSequence() {
   } catch(error) { renderCover.markFailed();say('Sequence export failed: '+error.message); }
   finally { renderCover.end();setTime(old);showHelpers();busy=false;monitor.progress(); }
 }
+const videoBitrate=(width,height,fps)=>Math.max(4000000,Math.min(24000000,Math.round(width*height*fps*0.18)));
+function setExportShadow(size){
+  exportShadow=size;applySettings();sun.shadow.map?.dispose();sun.shadow.map=null;
+}
 async function exportMp4() {
   if (renderEngineState.selected === 'filament') return exportFilamentMp4();
   if (!window.AndroidSaver || typeof AndroidSaver.startVideo !== 'function') {
@@ -1732,11 +1742,19 @@ async function exportMp4() {
       ground.material=new THREE.ShadowMaterial({opacity:0.65});
       for(const o of objects) for(const m of materialsOf(o)){shadowRestore.push([m,m.colorWrite]);m.colorWrite=false;}
     }
-    const bitrate=Math.max(1800000,Math.min(12000000,Math.round(width*height*fps*0.09)));
+    const bitrate=videoBitrate(width,height,fps);
     const config=await fastConfig(width,height,fps,bitrate);
     if(!(config?AndroidSaver.startChunkVideo(width,height,fps):AndroidSaver.startVideo(width,height,fps,bitrate))) throw new Error('Android could not start the MP4 encoder.');
     started=true;
     if(config)fast=createFastVideo(config);
+    let sharp=null,scale=1;
+    if(renderConfig.highQuality&&fast&&!renderConfig.motionBlur){
+      scale=Math.max(1,Math.min(2,2560/width));
+      sharp=Object.assign(document.createElement('canvas'),{width,height}).getContext('2d');
+      sharp.imageSmoothingQuality='high';
+      renderer.setSize(Math.round(width*scale),Math.round(height*scale),false);
+      setExportShadow(2048);
+    }
     const gl=renderer.getContext();
     const pixels=new Uint8Array(width*height*4);
     const sampleCount=renderConfig.motionBlur?renderConfig.samples:1;
@@ -1760,10 +1778,11 @@ async function exportMp4() {
           const done=()=>resolve();o.video.addEventListener('seeked',done,{once:true});setTimeout(done,700);
         });
         objects.forEach(o=>{if(o.video)o.root.material.map.needsUpdate=true;});
-        renderTimer.run('draw',()=>renderFinalFrame(width,height));
+        renderTimer.run('draw',()=>renderFinalFrame(Math.round(width*scale),Math.round(height*scale)));
         if(direct){ // hand the canvas to the encoder before anything yields
           renderCover.showCanvas(renderer.domElement);
-          await fast.addCanvas(renderer.domElement);
+          sharp?.drawImage(renderer.domElement,0,0,width,height);
+          await fast.addCanvas(sharp?sharp.canvas:renderer.domElement);
           continue;
         }
         renderTimer.run('readback',()=>gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels));
@@ -1790,7 +1809,7 @@ async function exportMp4() {
     if(started && AndroidSaver.cancelVideo) AndroidSaver.cancelVideo();
     say('Video render failed: '+(e?.message||e));
   } finally {
-    time.t=oldTime;applyTime();
+    time.t=oldTime;applyTime();if(exportShadow)setExportShadow(0);
     shadowRestore.forEach(([m,v])=>m.colorWrite=v);
     if(renderConfig.shadowCatcher){ground.material=groundMat;scene.background=oldBackground;renderer.setClearColor(oldClearColor,oldClearAlpha);}
     renderer.setPixelRatio(oldPixelRatio);
@@ -2190,6 +2209,7 @@ const pages = {
     if(window.AndroidRender&&!AndroidRender.canOverlay())button('Allow floating render monitor (over other apps)',()=>AndroidRender.askOverlay());
     note('Renders keep going if you leave Anora; a notification shows progress and opens the finished render.');
     toggle('Motion blur',renderConfig,'motionBlur');
+    toggle('High quality MP4 (slower)',renderConfig,'highQuality');
     if(renderConfig.motionBlur){note('Blur samples per frame (more = smoother, slower)');panel.append(choose(SAMPLE_CHOICES.map(n=>[n,n+' samples']),renderConfig.samples,v=>renderConfig.samples=Number(v)));}
     toggle('Shadow catcher output',renderConfig,'shadowCatcher');
     note('Light catcher: not yet supported by Anora’s current WebGL render pipeline. It is intentionally not exposed as a working control.');

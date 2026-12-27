@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-27 - MP4 quality and Filament encode speed (who: Claude)
+- Branch: `anora-fast-mp4-2026-12-27`.
+- Changed: MP4 bitrate doubled; optional "High quality MP4" (supersampling and 2048 sun shadow, Original engine, no motion blur, fast path only); Filament MP4 uses the fast encoder.
+- Why: owner asked for the listed accuracy and speed gaps to be fixed.
+- Tested: Node tests and syntax check only. Not run on a phone.
+- Not done / known issues: motion blur speed, colour match against the old build, high quality with depth of field.
+- Next: phone comparison.
+
 ## 2026-12-27 - Faster MP4 export (who: Claude)
 - Branch: `anora-fast-mp4-2026-12-27` (from `anora-ux-overlap-fix-2026-12-27`).
 - Changed: new `modules/video-fast.js` (WebCodecs H.264 from the canvas); `MainActivity` only muxes the chunks; `exportMp4` falls back to the classic path when unsupported.

@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2026-12-30 - depth AI for Image to Mesh, Filament quality (who: Claude)
+- Branch: anora-render-depth-2026-12-30 (from anora-fast-mp4-2026-12-27)
+- Changed: on-device Depth Anything V2 Small (ONNX) replaces brightness guessing; mesh mode can cut the object from its background; projection mode is unlit and keeps planes flat. Filament: full-resolution AO on High/Ultra, higher shadow bias, contact shadows, screen-space reflections on Ultra, 256 px reflections on the high tier.
+- Why: owner reported poor depth, the two modes looking alike, and grainy/speckled renders.
+- Tested: node tests only. Java build is checked by CI. Not phone-tested.
+- Not done / known issues: APK grows (model about 27 MB plus ONNX Runtime). Monocular depth is relative, not measured. The back of a mirrored model is a copy, not reconstructed.
+- Next: phone test on the S8+ (memory and speed of depth AI).
+
 ## 2026-12-27 - MP4 quality and Filament encode speed (who: Claude)
 - Branch: `anora-fast-mp4-2026-12-27`.
 - Changed: MP4 bitrate doubled; optional "High quality MP4" (supersampling and 2048 sun shadow, Original engine, no motion blur, fast path only); Filament MP4 uses the fast encoder.

@@ -1,6 +1,7 @@
 // Image-to-mesh: the "Image to Mesh" tab (Generate Mesh and Generate Projection Mesh) and the object it creates.
 import * as THREE from '../../lib/three.module.js';
 import { generate, DEFAULTS, uvOf, projectorDistance } from './generate.js';
+import { estimateDepth } from './depth-ai.js';
 import { decodeImage, depthFromPicture, canvasFromRGBA, IMAGE_TYPES } from './decode.js';
 
 /** Re-applies the image UVs to a geometry (planar for Generate Mesh, perspective for Generate Projection Mesh). Edits keep the texture. */
@@ -12,6 +13,12 @@ export function applyImageUV(geometry, p) {
 
 const tex = (canvas, srgb) => { const t = new THREE.CanvasTexture(canvas); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 
+/** Projection meshes show the picture as projected light: no scene lighting or reflections on top. */
+function asProjected(m) {
+  m.color.set(0x000000); m.emissive.set(0xffffff); m.emissiveMap = m.map;
+  m.roughness = 1; m.metalness = 0; m.specularIntensity = 0; m.envMapIntensity = 0;
+}
+
 export function createImageMesh(ctx) {
   const { M, state, objects, say, pickFiles, newMaterial, shape, add, ui, createCamera, importImageObject } = ctx;
   const s = {
@@ -20,7 +27,7 @@ export function createImageMesh(ctx) {
     depth: null, depthName: '', normal: null, normalName: '',
     opts: { ...DEFAULTS, minTris: 100, maxTris: 20000, tol: 2 },
     mirror: { mesh: true, projection: false },
-    hideSource: true, addNormalMap: false, addDepthMap: false, projectorCamera: true,
+    hideSource: true, aiDepth: true, unlit: true, addNormalMap: false, addDepthMap: false, projectorCamera: true,
     busy: false, cancel: false, last: ''
   };
   const progress = (() => {
@@ -71,7 +78,14 @@ export function createImageMesh(ctx) {
       const kind = s.kind, o = { ...s.opts, mode: kind, mirror: s.mirror[kind] };
       if (kind === 'mesh') o.tol = s.opts.tol;
       const src = s.source.img;
-      const r = await generate({ rgba: src.rgba, w: src.w, h: src.h, depth: s.depth || undefined, normal: s.depth ? undefined : s.normal || undefined, options: o },
+      let ai = null;
+      if (s.aiDepth && !s.depth && !s.normal) {
+        progress.set(0.02, 'AI is reading depth');
+        try { ai = await estimateDepth(src.canvas); } catch (e) { console.warn(e); say('Depth AI failed, using brightness: ' + e.message); }
+        if (s.cancel) throw new Error('Cancelled');
+      }
+      if (ai) o.invertDepth = false;
+      const r = await generate({ rgba: src.rgba, w: src.w, h: src.h, depth: s.depth || ai || undefined, depthSource: ai ? 'from depth AI' : undefined, inverseDepth: !!ai, normal: s.depth ? undefined : s.normal || undefined, options: o },
         { onProgress: (f, t) => progress.set(f, t), shouldStop: () => s.cancel });
       progress.set(0.95, 'Creating object');
       await new Promise(r2 => setTimeout(r2));
@@ -96,10 +110,12 @@ export function createImageMesh(ctx) {
     const maps = r.maps;
     if (s.addNormalMap) { material.normalMap = tex(canvasFromRGBA(maps.normalRGBA, maps.w, maps.h), false); material.normalScale.set(1, 1); }
     if (s.addDepthMap) { material.bumpMap = tex(canvasFromRGBA(maps.depthRGBA, maps.w, maps.h), false); material.bumpScale = 1; }
+    const unlit = kind === 'projection' && s.unlit;
+    if (unlit) asProjected(material);
     const built = shape(data, material);
     const name = kind === 'projection' ? 'Projection Mesh' : 'Image Mesh';
     const o = add(built.mesh, 'prim', name);
-    Object.assign(o, { mesh: data, faceOfTri: built.faceOfTri, imageMesh: { ...r.params, normalMap: s.addNormalMap, bumpMap: s.addDepthMap } });
+    Object.assign(o, { mesh: data, faceOfTri: built.faceOfTri, imageMesh: { ...r.params, unlit, normalMap: s.addNormalMap, bumpMap: s.addDepthMap } });
     applyImageUV(o.root.geometry, o.imageMesh);
     // exactly where the image was, with the same orientation
     plane.root.updateWorldMatrix(true, false);
@@ -134,8 +150,9 @@ export function createImageMesh(ctx) {
     applyImageUV(o.root.geometry, o.imageMesh);
     const m = o.root.material, loader = new THREE.TextureLoader();
     m.color.set(0xffffff);
+    if (saved.params.unlit) asProjected(m);
     if (saved.side !== undefined) m.side = saved.side;
-    const load = (url, key, srgb) => url && loader.load(url, t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; m[key] = t; m.needsUpdate = true; });
+    const load = (url, key, srgb) => url && loader.load(url, t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; m[key] = t; if (key === 'map' && saved.params.unlit) m.emissiveMap = t; m.needsUpdate = true; });
     load(saved.color, 'map', true); load(saved.normal, 'normalMap', false); load(saved.bump, 'bumpMap', false);
   }
 
@@ -157,8 +174,11 @@ export function createImageMesh(ctx) {
     else button('Add depth map…', () => pickMap('depth'));
     if (s.normal) { button('Remove normal map (' + s.normalName + ')', () => { s.normal = null; ui(); }); toggle('DirectX normal map (flip green)', s.opts, 'flipNormalY'); }
     else button('Add normal map…', () => pickMap('normal'));
-    note(s.depth || s.normal ? (s.depth ? 'Using your depth map for the shape.' : 'Using your normal map for the shape.') : 'No map: depth is estimated from the silhouette and brightness. A real depth or normal map gives a much better mesh.');
+    note(s.depth || s.normal ? (s.depth ? 'Using your depth map for the shape.' : 'Using your normal map for the shape.') : 'No map needed: the on-device AI reads depth from the picture. Your own depth or normal map overrides it.');
     title('Shape');
+    toggle('Read depth with on-device AI', s, 'aiDepth');
+    if (s.kind === 'mesh') toggle('Cut object out from background', s.opts, 'cutout');
+    else toggle('Show picture as projected (no extra lighting)', s, 'unlit');
     const mirror = { get on() { return s.mirror[s.kind]; }, set on(v) { s.mirror[s.kind] = v; } };
     toggle(s.kind === 'mesh' ? 'Mirror (same detail on the back, closed solid)' : 'Mirror (same detail on the back; off = hollow shell)', mirror, 'on');
     slider('Depth amount (× image height)', s.opts, 'thickness', 0.02, 1.5, 0.02);

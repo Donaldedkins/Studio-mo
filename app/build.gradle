@@ -33,4 +33,6 @@ dependencies {
     // Keep all Filament artifacts on one release; gltfio loads Anora GLB snapshots.
     implementation 'com.google.android.filament:filament-android:1.56.0'
     implementation 'com.google.android.filament:gltfio-android:1.56.0'
+    // Offline depth AI for Image to Mesh.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
 }

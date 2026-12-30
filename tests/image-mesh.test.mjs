@@ -70,3 +70,14 @@ test('normal map input recovers a slope', () => {
 test('fully transparent image is refused', async () => {
   await assert.rejects(() => run(img(16, 16, () => [0, 0, 0, 0]), 16, 16, {}), /transparent/);
 });
+
+test('depth AI helpers and foreground split', async () => {
+  const { modelSize, decodeDepth } = await import('../app/src/main/assets/www/modules/image-mesh/depth-ai.js');
+  const { foreground } = await import('../app/src/main/assets/www/modules/image-mesh/generate.js');
+  assert.deepEqual(modelSize(2000, 1000), [518, 266]);
+  const d = decodeDepth({ w: 2, h: 1, data: Buffer.from([0, 0, 255, 255]).toString('base64') });
+  assert.deepEqual([...d.data], [0, 1]);
+  const two = Float32Array.from({ length: 100 }, (_, i) => i < 75 ? 0.1 : 0.9);
+  assert.ok(foreground(two) > 0.1 && foreground(two) < 0.9);
+  assert.equal(foreground(new Float32Array(100).fill(0.5)), 0);
+});

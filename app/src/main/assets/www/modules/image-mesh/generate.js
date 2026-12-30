@@ -20,6 +20,7 @@ export const DEFAULTS = {
   fov: 40,               // projection: vertical field of view of the projector, degrees
   alphaCut: 0.5,
   height: 1.8,           // plane height in scene units (Anora image planes are 1.8 high)
+  cutout: true,          // mesh mode: separate a clearly nearer object from its background
   res: 0                 // working resolution (long side); 0 = automatic per mode
 };
 
@@ -37,6 +38,24 @@ export function uvOf(x, y, z, p) {
 }
 /** Projector distance for a vertical field of view. */
 export const projectorDistance = (height, fovDeg) => (height / 2) / Math.tan(fovDeg * Math.PI / 360);
+
+/** Otsu split of a depth map. Returns the threshold only when object and background are clearly separate. */
+export function foreground(depth) {
+  const hist = new Array(64).fill(0);
+  for (const v of depth) hist[Math.min(63, Math.floor(clamp01(v) * 64))]++;
+  const n = depth.length;
+  let sum = 0, sq = 0;
+  hist.forEach((c, i) => { sum += i * c; sq += i * i * c; });
+  const variance = sq / n - (sum / n) ** 2;
+  let below = 0, belowSum = 0, best = 0, cut = 0, share = 0;
+  for (let i = 0; i < 63; i++) {
+    below += hist[i]; belowSum += i * hist[i];
+    if (!below || below === n) continue;
+    const p = below / n, between = p * (1 - p) * (belowSum / below - (sum - belowSum) / (n - below)) ** 2;
+    if (between > best) { best = between; cut = (i + 1) / 64; share = 1 - p; }
+  }
+  return variance > 0 && best / variance > 0.72 && share > 0.04 && share < 0.65 ? cut : 0;
+}
 
 /**
  * input: { rgba, w, h (source pixels), depth?: {data: Float32 (0..1) , w, h}, normal?: {rgba, w, h}, options }
@@ -62,7 +81,7 @@ export async function generate(input, hooks = {}) {
   if (input.depth) {
     depth = resizeField(input.depth.data, input.depth.w, input.depth.h, w, h);
     if (o.invertDepth) depth = Float32Array.from(depth, v => 1 - v);
-    source = 'depth map';
+    source = input.depthSource || 'depth map';
   } else if (input.normal) {
     const nr = resizeRGBA(input.normal.rgba, input.normal.w, input.normal.h, w, h);
     depth = depthFromNormals(decodeNormals(nr, w, h, o.flipNormalY), w, h, o.thickness);
@@ -70,6 +89,16 @@ export async function generate(input, hooks = {}) {
   } else {
     depth = depthFromImage(rgba, w, h, o.relief >= 0 ? { relief: o.relief } : {});
     source = 'estimated from the picture';
+  }
+  // a model from a picture: keep the object, drop the background, then use the full depth range on what is left
+  if (o.mode === 'mesh' && o.cutout && input.depth && !hasTransparency(alpha)) {
+    const fg = foreground(depth);
+    if (fg) {
+      let lo = 1, hi = 0;
+      for (let i = 0; i < mask.length; i++) { mask[i] = alpha[i] = depth[i] > fg ? 1 : 0; if (mask[i]) { lo = Math.min(lo, depth[i]); hi = Math.max(hi, depth[i]); } }
+      depth = Float32Array.from(depth, v => clamp01((v - lo) / (hi - lo || 1)));
+      source += ', background removed';
+    }
   }
   await yieldNow();
   // the value the triangulator must approximate, in working pixels
@@ -79,7 +108,9 @@ export async function generate(input, hooks = {}) {
   const field = new Float32Array(w * h);
   if (o.mode === 'projection') {
     // inverse view distance, scaled so one unit is about one pixel of screen-space error
-    for (let i = 0; i < field.length; i++) field[i] = (1 / (D - zOfDepth(depth[i]))) * D * h;
+    // AI depth is already inverse distance: mapping it linearly keeps flat walls and floors flat
+    const near = 1 / (D - amount / 2), far = 1 / (D + amount / 2);
+    for (let i = 0; i < field.length; i++) field[i] = (input.inverseDepth ? far + (near - far) * depth[i] : 1 / (D - zOfDepth(depth[i]))) * D * h;
   } else {
     for (let i = 0; i < field.length; i++) field[i] = zOfDepth(depth[i]) / unitsPerPx;
   }

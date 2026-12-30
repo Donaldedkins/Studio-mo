@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2026-12-30): depth AI for Image to Mesh, Filament quality
+Requested by the owner on 2026-12-30. New `render/DepthBridge.java`, `modules/image-mesh/depth-ai.js`; hooks in `MainActivity.java`; `app/build.gradle` adds `onnxruntime-android`; the workflow downloads the depth model before the build; quality settings in `FilamentRenderer.java`. No signing or release changes. Branch builds and tests only.
+
 ## Current task (2026-12-20): bevel, texture tools, polygon limit, camera-view pop-up
 Requested by the owner on 2026-12-20. New modules `modules/modeling/` (`bevel.js`, `limits.js`), `modules/texture/` (`uv.js`, `retopo.js`, `paint.js`, `ui.js`), `modules/camera-jump.js`; tests `bevel`, `retopo-uv`, `paint-limits`, `camera-jump`; small hooks in `app.js` and `editor.js` (`editor.js` added to the allowlist for this task: the Bevel tool and polygon-limit check live there; only those few lines changed); the workflow runs the new tests. No signing, Gradle, manifest or release changes. Branch builds and tests only.
 

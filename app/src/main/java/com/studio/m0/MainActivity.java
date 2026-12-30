@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
         // Projects live as files in private app storage, not in WebView localStorage.
         web.addJavascriptInterface(new ProjectStorage(getFilesDir()), "AndroidProjects");
 
+        web.addJavascriptInterface(new com.studio.m0.render.DepthBridge(this, web), "AndroidDepth");
+
         final FileBrowser files = new FileBrowser(this);
         web.addJavascriptInterface(files, "AndroidFiles");
 

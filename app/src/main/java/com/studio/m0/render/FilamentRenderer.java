@@ -111,6 +111,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
     private float sunPower = 2.0f;
     private int shadowMapSize = 1024;
     private boolean shadowsOn = true;
+    private boolean contactShadows;
 
     private IndirectLight ambient;
     private Texture iblTexture;
@@ -330,6 +331,15 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         aoQualityLevel = level;
         setAmbientOcclusion(aoEnabled, aoIntensity, aoRadius);
 
+        // Ultra (the Max preset) also gets screen-space reflections of nearby objects.
+        com.google.android.filament.View.ScreenSpaceReflectionsOptions ssr =
+                new com.google.android.filament.View.ScreenSpaceReflectionsOptions();
+        ssr.enabled = level == com.google.android.filament.View.QualityLevel.ULTRA;
+        filamentView.setScreenSpaceReflectionsOptions(ssr);
+        boolean contact = level == com.google.android.filament.View.QualityLevel.HIGH
+                || level == com.google.android.filament.View.QualityLevel.ULTRA;
+        if (contact != contactShadows) { contactShadows = contact; buildSun(); }
+
         filamentView.setShadowType(softShadows ? com.google.android.filament.View.ShadowType.DPCF
                 : com.google.android.filament.View.ShadowType.PCF);
 
@@ -362,6 +372,12 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         occ.intensity = aoIntensity;
         occ.radius = aoRadius;
         occ.quality = aoQualityLevel;
+        // Half-resolution AO leaves grain and dark speckles around silhouettes; High and Ultra use full resolution.
+        boolean fine = aoQualityLevel == com.google.android.filament.View.QualityLevel.HIGH
+                || aoQualityLevel == com.google.android.filament.View.QualityLevel.ULTRA;
+        occ.resolution = fine ? 1.0f : 0.5f;
+        occ.upsampling = fine ? com.google.android.filament.View.QualityLevel.HIGH : com.google.android.filament.View.QualityLevel.LOW;
+        occ.lowPassFilter = fine ? com.google.android.filament.View.QualityLevel.HIGH : com.google.android.filament.View.QualityLevel.MEDIUM;
         filamentView.setAmbientOcclusionOptions(occ);
     }
 
@@ -380,6 +396,10 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         shadows.shadowCascades = 1;
         // The editor scene is small, so a short shadow range keeps every texel of the map on screen.
         shadows.shadowFar = 40f;
+        // A larger bias than the default stops curved surfaces shadowing themselves (speckled edges).
+        shadows.constantBias = 0.002f;
+        shadows.normalBias = 2.0f;
+        shadows.screenSpaceContactShadows = contactShadows;
         new LightManager.Builder(LightManager.Type.DIRECTIONAL)
                 .shadowOptions(shadows)
                 .color(sunColor[0], sunColor[1], sunColor[2])
@@ -519,6 +539,8 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
         envName = name;
         final int request = ++envRequest;
         final AssetManager assets = activity.getAssets();
+        // Sharper HDRI reflections on the high viewport tier.
+        final int iblSize = "high".equals(quality) ? 256 : 128;
         envStatus = "loading " + name;
         new Thread(() -> {
             IblBuilder.Ibl ibl = null;
@@ -526,7 +548,7 @@ public final class FilamentRenderer implements Choreographer.FrameCallback {
             String failure = null;
             try (InputStream in = assets.open("www/hdri/" + name + ".hdr")) {
                 source = IblBuilder.decodeHdr(in);
-                ibl = IblBuilder.build(source, 128, 64);
+                ibl = IblBuilder.build(source, iblSize, 64);
             } catch (Throwable error) {
                 failure = String.valueOf(error.getMessage());
             }

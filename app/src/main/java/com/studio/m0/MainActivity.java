@@ -102,9 +102,19 @@ public class MainActivity extends Activity {
                 String path = u.getPath().substring(1);
                 if (path.startsWith("_file/")) {
                     try {
-                        return new WebResourceResponse("application/octet-stream", null,
+                        return new WebResourceResponse(FileBrowser.mimeOf(path), null,
                                 files.open("/" + path.substring(6)));
                     } catch (IOException e) {
+                        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not found",
+                                null, new ByteArrayInputStream(new byte[0]));
+                    }
+                }
+                if (path.startsWith("_thumb/")) {
+                    try {
+                        String size = u.getQueryParameter("s");
+                        return new WebResourceResponse("image/jpeg", null,
+                                files.thumbnail("/" + path.substring(7), size == null ? 96 : Integer.parseInt(size)));
+                    } catch (IOException | NumberFormatException e) {
                         return new WebResourceResponse("text/plain", "UTF-8", 404, "Not found",
                                 null, new ByteArrayInputStream(new byte[0]));
                     }

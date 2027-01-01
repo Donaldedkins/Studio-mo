@@ -1,5 +1,8 @@
 # Anora incremental build scope policy
 
+## Current task (2027-01-01): import previews, object tree, group origin, mesh detail
+Requested by the owner on 2026-12-31. `modules/files/browser.js`, `storage/FileBrowser.java`, `MainActivity.java` (thumbnail and file type only), `modules/hierarchy-ui.js`, new `modules/objects/origin-dot.js` and `modules/image-mesh/detail.js`, `image-mesh` generate/ui/depth-ai, `index.html`, `app.js` hook, new test and its workflow step. No signing, Gradle, manifest or release changes.
+
 ## Current task (2026-12-30): depth AI for Image to Mesh, Filament quality
 Requested by the owner on 2026-12-30. New `render/DepthBridge.java`, `modules/image-mesh/depth-ai.js`; hooks in `MainActivity.java`; `app/build.gradle` adds `onnxruntime-android`; the workflow downloads the depth model before the build; quality settings in `FilamentRenderer.java`. No signing or release changes. Branch builds and tests only.
 

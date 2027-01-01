@@ -15,10 +15,10 @@ export function decodeDepth(r) {
   return { data, w: r.w, h: r.h };
 }
 
-export async function estimateDepth(canvas) {
+export async function estimateDepth(canvas, long = 518) {
   const bridge = globalThis.AndroidDepth;
   if (!bridge?.available?.()) return null;
-  const [w, h] = modelSize(canvas.width, canvas.height);
+  const [w, h] = modelSize(canvas.width, canvas.height, long);
   const small = document.createElement('canvas'); small.width = w; small.height = h;
   const g = small.getContext('2d');
   g.fillStyle = '#808080'; g.fillRect(0, 0, w, h); g.drawImage(canvas, 0, 0, w, h);

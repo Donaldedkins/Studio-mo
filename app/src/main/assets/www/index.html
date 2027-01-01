@@ -209,6 +209,21 @@ body.graph-open #tsr{left:50%!important;transform:translateX(-50%);right:auto!im
 /* The status toast must never swallow touches meant for the editor underneath. */
 #msg{pointer-events:none}
 body.graph-open #msg{bottom:calc(var(--timeline-height,44px) + var(--graph-height) + 8px)}
+#sceneObjects .scene-cell{display:flex;align-items:stretch;min-width:0;height:27px;margin:2px 0;border:1px solid #35404d;border-radius:4px;overflow:hidden}
+#sceneObjects .scene-cell.on{border-color:var(--accent);background:#b4f06a24}
+#sceneObjects .scene-guide{flex:0 0 8px;margin-left:2px;border-left:1px solid #5a6878}
+#sceneObjects .scene-cell>button{margin:0!important;border:0!important;background:transparent!important;font-size:10px;line-height:25px;padding:0!important}
+#sceneObjects .scene-cell>.scene-fold{flex:0 0 18px;width:18px;font-size:13px;text-align:center;opacity:1}
+#sceneObjects .scene-cell>.scene-name{flex:1;min-width:0;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#sceneObjects .scene-icon{margin-right:4px;opacity:.75}
+#sceneObjects .scene-dim .scene-name{opacity:.45}
+#scenePanel{width:clamp(190px,26vw,270px)!important}
+#sceneObjects .scene-row{grid-template-columns:14px minmax(0,1fr) 24px 24px!important;gap:2px!important}
+#sceneObjects .scene-row .scene-eye,#sceneObjects .scene-row .scene-parent{width:24px!important;padding:0!important}
+#sceneObjects .scene-cell>.scene-name{justify-content:flex-start}
+#originDot{position:fixed;z-index:5;width:14px;height:14px;margin:-8px 0 0 -8px;border:1px solid #111;border-radius:50%;background:radial-gradient(circle,#ff8a2a 0 3px,#ff8a2a55 4px);pointer-events:none}
+.om-files .om-file{display:flex;align-items:center;gap:8px}.om-thumb{width:48px;height:48px;flex:0 0 48px;object-fit:cover;border-radius:6px;background:#11161d}
+.om-preview{display:block;width:100%;max-height:52vh;object-fit:contain;background:#000;border-radius:8px}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/jsm/"}}</script>
 <style>

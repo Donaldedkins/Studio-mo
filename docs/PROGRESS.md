@@ -1,5 +1,13 @@
 # Anora 3D progress log
 
+## 2027-01-01 - import previews, object tree, group origin, mesh detail (who: Claude)
+- Branch: anora-import-preview-hierarchy-2026-12-31 (from anora-render-depth-2026-12-30)
+- Changed: file browser has picture/video thumbnails and a preview window before import; files are served with their real type. Scene tree shows nesting (guides, fold button, type icons, child count, dimmed when hidden) and opens to the selected part; wider panel. Selected group shows an origin dot and has "Origin to centre/bottom". Image to Mesh: Draft/Standard/Professional quality, edge-snapped AI depth, surface detail from the picture, 1024 px normal map.
+- Why: owner request 2026-12-31.
+- Tested: Node tests; headless Chrome (group, move by child, tree, preview with a stand-in file bridge). Java compiles only on CI. Not phone-tested.
+- Not done / known issues: video playback and thumbnails need a phone test. A single photo cannot show hidden sides; surface detail reads light as raised, so painted patterns can emboss.
+- Next: phone test.
+
 ## 2026-12-30 - depth AI for Image to Mesh, Filament quality (who: Claude)
 - Branch: anora-render-depth-2026-12-30 (from anora-fast-mp4-2026-12-27)
 - Changed: on-device Depth Anything V2 Small (ONNX) replaces brightness guessing; mesh mode can cut the object from its background; projection mode is unlit and keeps planes flat. Filament: full-resolution AO on High/Ultra, higher shadow bias, contact shadows, screen-space reflections on Ultra, 256 px reflections on the high tier.

@@ -1,6 +1,6 @@
 // Image-to-mesh: the "Image to Mesh" tab (Generate Mesh and Generate Projection Mesh) and the object it creates.
 import * as THREE from '../../lib/three.module.js';
-import { generate, DEFAULTS, uvOf, projectorDistance } from './generate.js';
+import { generate, DEFAULTS, WORKING_RES, uvOf, projectorDistance } from './generate.js';
 import { estimateDepth } from './depth-ai.js';
 import { decodeImage, depthFromPicture, canvasFromRGBA, IMAGE_TYPES } from './decode.js';
 
@@ -19,15 +19,22 @@ function asProjected(m) {
   m.roughness = 1; m.metalness = 0; m.specularIntensity = 0; m.envMapIntensity = 0;
 }
 
+export const QUALITY = {
+  Draft: { res: 256, tol: 2.5, maxTris: 8000, detail: 0, aiSize: 392, normal: false },
+  Standard: { res: 420, tol: 1.4, maxTris: 30000, detail: 0.5, aiSize: 518, normal: true },
+  Professional: { res: 640, tol: 0.8, maxTris: 60000, detail: 1, aiSize: 700, normal: true }
+};
+
 export function createImageMesh(ctx) {
   const { M, state, objects, say, pickFiles, newMaterial, shape, add, ui, createCamera, importImageObject } = ctx;
   const s = {
     kind: 'mesh',                      // 'mesh' | 'projection'
     source: null,                      // { name, img, planeId }
     depth: null, depthName: '', normal: null, normalName: '',
-    opts: { ...DEFAULTS, minTris: 100, maxTris: 20000, tol: 2 },
+    opts: { ...DEFAULTS, minTris: 100, maxTris: 60000, tol: 0.8, res: 640, detail: 1 },
+    quality: 'Professional',
     mirror: { mesh: true, projection: false },
-    hideSource: true, aiDepth: true, unlit: true, addNormalMap: false, addDepthMap: false, projectorCamera: true,
+    hideSource: true, aiDepth: true, unlit: true, addNormalMap: true, addDepthMap: false, projectorCamera: true,
     busy: false, cancel: false, last: ''
   };
   const progress = (() => {
@@ -76,12 +83,14 @@ export function createImageMesh(ctx) {
     try {
       if (!s.source || s.source.planeId !== plane.id) await loadSource(plane);
       const kind = s.kind, o = { ...s.opts, mode: kind, mirror: s.mirror[kind] };
-      if (kind === 'mesh') o.tol = s.opts.tol;
+      if (kind === 'projection') o.res = Math.max(WORKING_RES.projection, o.res);
       const src = s.source.img;
       let ai = null;
       if (s.aiDepth && !s.depth && !s.normal) {
         progress.set(0.02, 'AI is reading depth');
-        try { ai = await estimateDepth(src.canvas); } catch (e) { console.warn(e); say('Depth AI failed, using brightness: ' + e.message); }
+        const size = QUALITY[s.quality].aiSize;
+        // a phone short of memory can still manage the smaller network input
+        try { ai = await estimateDepth(src.canvas, size).catch(e => { if (size <= 518) throw e; return estimateDepth(src.canvas, 518); }); } catch (e) { console.warn(e); say('Depth AI failed, using brightness: ' + e.message); }
         if (s.cancel) throw new Error('Cancelled');
       }
       if (ai) o.invertDepth = false;
@@ -108,14 +117,14 @@ export function createImageMesh(ctx) {
     material.map = tex(src.canvas, true);
     material.side = s.mirror[kind] ? THREE.FrontSide : THREE.DoubleSide;
     const maps = r.maps;
-    if (s.addNormalMap) { material.normalMap = tex(canvasFromRGBA(maps.normalRGBA, maps.w, maps.h), false); material.normalScale.set(1, 1); }
+    if (s.addNormalMap && kind === 'mesh') { material.normalMap = tex(canvasFromRGBA(maps.normalRGBA, maps.w, maps.h), false); material.normalScale.set(1, 1); }
     if (s.addDepthMap) { material.bumpMap = tex(canvasFromRGBA(maps.depthRGBA, maps.w, maps.h), false); material.bumpScale = 1; }
     const unlit = kind === 'projection' && s.unlit;
     if (unlit) asProjected(material);
     const built = shape(data, material);
     const name = kind === 'projection' ? 'Projection Mesh' : 'Image Mesh';
     const o = add(built.mesh, 'prim', name);
-    Object.assign(o, { mesh: data, faceOfTri: built.faceOfTri, imageMesh: { ...r.params, unlit, normalMap: s.addNormalMap, bumpMap: s.addDepthMap } });
+    Object.assign(o, { mesh: data, faceOfTri: built.faceOfTri, imageMesh: { ...r.params, unlit, normalMap: s.addNormalMap && kind === 'mesh', bumpMap: s.addDepthMap } });
     applyImageUV(o.root.geometry, o.imageMesh);
     // exactly where the image was, with the same orientation
     plane.root.updateWorldMatrix(true, false);
@@ -159,7 +168,7 @@ export function createImageMesh(ctx) {
   function page(h) {
     const { title, note, button, toggle, slider } = h;
     title('Image to Mesh');
-    button('Generate Mesh', () => { if (s.kind !== 'mesh') s.opts.tol = 2; s.kind = 'mesh'; ui(); }, s.kind === 'mesh');
+    button('Generate Mesh', () => { if (s.kind !== 'mesh') s.opts.tol = QUALITY[s.quality].tol; s.kind = 'mesh'; ui(); }, s.kind === 'mesh');
     button('Generate Projection Mesh', () => { if (s.kind !== 'projection') s.opts.tol = 0.6; s.kind = 'projection'; ui(); }, s.kind === 'projection');
     note(s.kind === 'mesh'
       ? 'Builds the lowest-polygon editable mesh that still follows the picture. Flat areas stay as big faces; detailed areas get more.'
@@ -175,7 +184,14 @@ export function createImageMesh(ctx) {
     if (s.normal) { button('Remove normal map (' + s.normalName + ')', () => { s.normal = null; ui(); }); toggle('DirectX normal map (flip green)', s.opts, 'flipNormalY'); }
     else button('Add normal map…', () => pickMap('normal'));
     note(s.depth || s.normal ? (s.depth ? 'Using your depth map for the shape.' : 'Using your normal map for the shape.') : 'No map needed: the on-device AI reads depth from the picture. Your own depth or normal map overrides it.');
+    title('Quality');
+    for (const [name, q] of Object.entries(QUALITY)) button(name, () => {
+      s.quality = name; s.addNormalMap = q.normal;
+      Object.assign(s.opts, { res: q.res, detail: q.detail, maxTris: q.maxTris, minTris: Math.min(s.opts.minTris, q.maxTris), tol: s.kind === 'mesh' ? q.tol : 0.6 });
+      ui();
+    }, s.quality === name);
     title('Shape');
+    if (s.kind === 'mesh') slider('Surface detail from the picture', s.opts, 'detail', 0, 2, 0.1);
     toggle('Read depth with on-device AI', s, 'aiDepth');
     if (s.kind === 'mesh') toggle('Cut object out from background', s.opts, 'cutout');
     else toggle('Show picture as projected (no extra lighting)', s, 'unlit');

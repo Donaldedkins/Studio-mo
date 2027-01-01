@@ -4,41 +4,55 @@ import { longPress } from './objects/longpress.js';
 import { attachTreeDrag } from './tree-drag.js';
 
 const collapsed = new Set();
+let lastSelected = null;
+
+const ICONS = { group: '⊕', model: '◇', prim: '■', camera: '🎥', lamp: '💡', media: '🖼' };
+export const iconFor = o => ICONS[o.kind] || '□';
+
+const make = (tag, className, text = '') => { const n = document.createElement(tag); n.className = className; n.textContent = text; return n; };
+
+/** A newly selected child (picked in the viewport, say) must be visible in the tree, so its parents open. */
+export function reveal(o, objects) {
+  for (let p = o && H.parentOf(o, objects); p; p = H.parentOf(p, objects)) collapsed.delete(p.id);
+}
 
 export function renderTree({ host, objects, state, select, marked = () => false, toggleVisible, setParent, say, redraw, hold }) {
   host.replaceChildren();
+  if (state.selected !== lastSelected) { lastSelected = state.selected; reveal(state.selected, objects); }
   const order = H.treeOrder(objects, collapsed); host._order = order.map(x => x.o);
   for (const { o, depth, children } of order) {
-    const row = document.createElement('div'); row.className = 'scene-row';
-    const name = document.createElement('button');
-    name.className = o === state.selected || marked(o) ? 'on' : '';
-    name.style.paddingLeft = (6 + Math.min(depth, 6) * 9) + 'px';
-    name.style.overflow = 'hidden'; name.style.whiteSpace = 'nowrap'; name.style.textOverflow = 'ellipsis';
-    const fold = document.createElement('span');
-    fold.textContent = children ? (collapsed.has(o.id) ? '▸ ' : '▾ ') : (o === state.selected ? '▣ ' : '□ ');
-    if (children) fold.onclick = e => { e.stopPropagation(); collapsed.has(o.id) ? collapsed.delete(o.id) : collapsed.add(o.id); redraw(); };
-    name.append(fold, (H.boneOf(o) ? '🦴 ' : '') + o.name);
+    const row = make('div', 'scene-row' + (H.shown(o.root) ? '' : ' scene-dim'));
+    const cell = make('div', 'scene-cell' + (o === state.selected || marked(o) ? ' on' : ''));
+    // One guide line per level shows what belongs to what.
+    for (let i = 0; i < Math.min(depth, 6); i++) cell.append(make('i', 'scene-guide'));
+    const fold = make('button', 'scene-fold', children ? (collapsed.has(o.id) ? '▸' : '▾') : '');
+    if (children) {
+      fold.title = collapsed.has(o.id) ? 'Expand' : 'Collapse';
+      fold.onclick = () => { collapsed.has(o.id) ? collapsed.delete(o.id) : collapsed.add(o.id); redraw(); };
+    } else fold.disabled = true;
+    const name = make('button', 'scene-name');
+    name.append(make('span', 'scene-icon', H.boneOf(o) ? '🦴' : iconFor(o)), o.name + (children ? ' (' + children + ')' : ''));
     name.title = o.name;
     name.onclick = () => select(o);
     if (hold) longPress(name, () => hold(o));
-    const eye = document.createElement('button');
-    eye.className = 'scene-eye'; eye.title = o.root.visible ? 'Hide object' : 'Show object'; eye.textContent = o.root.visible ? '◉' : '○';
+    cell.append(fold, name);
+    const eye = make('button', 'scene-eye', o.root.visible ? '◉' : '○');
+    eye.title = o.root.visible ? 'Hide object' : 'Show object';
     eye.onclick = () => toggleVisible(o);
-    const link = document.createElement('button');
     const parented = !!H.parentOf(o, objects);
-    link.className = 'scene-parent'; link.title = parented ? 'Unparent' : 'Parent the selected object to this one';
-    link.textContent = parented ? '↗' : '⌁';
+    const link = make('button', 'scene-parent', parented ? '↗' : '⌁');
+    link.title = parented ? 'Unparent' : 'Parent the selected object to this one';
     link.onclick = () => {
       if (parented) return setParent(o, null);
       if (!state.selected || state.selected === o) return say('First select the child, then press ⌁ on its new parent');
       setParent(state.selected, o);
     };
-    const grip = document.createElement('button');
-    grip.className = 'scene-grip'; grip.textContent = '⠿'; grip.title = 'Drag to move into or out of a group'; grip.style.cssText = 'padding:0 4px;min-width:18px;opacity:.7';
+    const grip = make('button', 'scene-grip', '⠿');
+    grip.title = 'Drag to move into or out of a group';
     attachTreeDrag(grip, o, { host, objects, setParent, say, redraw });
-    row.append(grip, name, eye, link); host.append(row);
+    row.append(grip, cell, eye, link); host.append(row);
   }
-  if (!objects.length) { const n = document.createElement('div'); n.textContent = 'No objects yet'; n.style.color = '#8290a2'; host.append(n); }
+  if (!objects.length) { const n = make('div', '', 'No objects yet'); n.style.color = '#8290a2'; host.append(n); }
 }
 
 export function hierarchyPage({ o, objects, api, select, title, note, button, choose }) {
@@ -61,6 +75,9 @@ export function hierarchyPage({ o, objects, api, select, title, note, button, ch
   choose([['', 'Choose an object…'], ...allowed.filter(x => x !== parent && x.kind !== 'camera').map(x => [String(x.id), x.name])], '',
     v => { const other = objects.find(x => String(x.id) === v); if (other) api.group([o, other]); });
   button('Put in new group', () => api.group([o]));
-  if (o.kind === 'model') button('Centre pivot', () => api.centrePivot(o));
+  if (o.kind === 'model' || o.kind === 'group') {
+    button('Origin to centre', () => api.originTo(o, 'centre'));
+    button('Origin to bottom', () => api.originTo(o, 'bottom'));
+  }
   button('Delete object (keeps children)', () => api.remove(o));
 }

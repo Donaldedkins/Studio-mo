@@ -33,6 +33,7 @@ import { autoTextures } from './modules/import/textures.js';
 import { browse } from './modules/files/browser.js';
 import { longPress } from './modules/objects/longpress.js';
 import { pickTarget } from './modules/objects/pick.js';
+import { createOriginDot } from './modules/objects/origin-dot.js';
 import { createObjectActions } from './modules/objects/actions.js';
 import { createSceneObjects } from './modules/scene-objects.js';
 import { eachOwn, parentOf, shown } from './modules/hierarchy.js';
@@ -611,6 +612,7 @@ const objectActions = createObjectActions({ scene, camera, orbit, gizmo, objects
   toggleGraph: () => { graph.on = !graph.on; ui(); }, transformMode: mode => setTransformMode(mode) });
 multi = createMultiSelect({ scene, gizmo, state, select, history, say, ui: () => ui() });
 createGizmoStyle({ gizmo });
+createOriginDot({ dom: renderer.domElement, camera, state });
 createFreeDrag({ dom: renderer.domElement, camera, orbit, gizmo, history,
   targets: () => multi.isActive() ? multi.members().map(o => o.root) : (state.selected?.root.visible ? [state.selected.root] : []),
   canStart: () => !!gizmo.object && !editor.o && !objectActions.placing && !rigMode.dragging() && !/Rig|Sculpt|Constraint|Camera/i.test(state.tab),

@@ -2,9 +2,19 @@
 import { extOf } from '../import/zip.js';
 
 const SIDE_FILES = ['bin', 'mtl', 'png', 'jpg', 'jpeg', 'webp', 'bmp'];
+const IMAGES = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
+const VIDEOS = ['mp4', 'webm', 'mkv', 'mov', '3gp'];
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif',
+  mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime', '3gp': 'video/3gpp' };
+export const mimeOf = name => MIME[extOf(name)] || '';
+export const mediaKind = name => (IMAGES.includes(extOf(name)) ? 'image' : VIDEOS.includes(extOf(name)) ? 'video' : null);
+
 const el = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; };
 
-export const fileUrl = path => 'https://app.local/_file/' + path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+const encoded = path => path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+export const fileUrl = path => 'https://app.local/_file/' + encoded(path);
+/** A small JPEG made by Android (a frame for videos), so big pictures do not fill memory. */
+export const thumbUrl = (path, size) => 'https://app.local/_thumb/' + encoded(path) + '?s=' + size;
 
 /** For a loose model, the textures and companions next to it (and in a textures folder) come along. */
 export function companions(entry, folder, list) {
@@ -18,7 +28,7 @@ export function companions(entry, folder, list) {
 const read = async (path, name) => {
   const response = await fetch(fileUrl(path));
   if (!response.ok) throw new Error('Could not read ' + name);
-  return new File([await response.blob()], name);
+  return new File([await response.blob()], name, { type: mimeOf(name) });
 };
 
 /**
@@ -33,8 +43,9 @@ export function browse(android, { accept, title = 'Open a file' }) {
   return new Promise(resolve => {
     const layer = el('div', { className: 'om-layer' }), card = el('div', { className: 'om-card om-files' });
     layer.append(card); document.body.append(layer);
-    const finish = value => { document.removeEventListener('visibilitychange', draw); layer.remove(); resolve(value); };
+    const finish = value => { document.removeEventListener('visibilitychange', redraw); layer.remove(); resolve(value); };
     const row = (text, fn) => el('button', { textContent: text, onclick: fn });
+    function redraw() { if (!card.querySelector('.om-preview')) draw(); }
     function draw() {
       card.replaceChildren(el('h3', { textContent: title }));
       card.append(el('div', { className: 'om-bar' },
@@ -53,19 +64,43 @@ export function browse(android, { accept, title = 'Open a file' }) {
         .sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
       if (!entries.length) card.append(el('p', { textContent: 'No matching files here.' }));
       for (const f of entries) {
-        card.append(row((f.dir ? '📁 ' : '📄 ') + f.name + (f.dir ? '' : '  ·  ' + (f.size / 1048576).toFixed(1) + ' MB'), async () => {
+        const kind = f.dir ? null : mediaKind(f.name);
+        const label = f.name + (f.dir ? '' : '  ·  ' + (f.size / 1048576).toFixed(1) + ' MB');
+        const button = row('', () => {
           if (f.dir) { folder += '/' + f.name; draw(); return; }
           try { localStorage.setItem('anora.folder', folder); } catch { /* not essential */ }
-          card.replaceChildren(el('h3', { textContent: 'Reading ' + f.name + '…' }));
-          try {
-            const files = [await read(folder + '/' + f.name, f.name)];
-            for (const side of companions(f, folder, list)) files.push(await read(side.path, side.name));
-            finish(files);
-          } catch (error) { card.replaceChildren(el('h3', { textContent: error.message }), row('Back', draw)); }
-        }));
+          if (kind) preview(f, kind); else load(f);
+        });
+        if (kind) {
+          button.className = 'om-file';
+          const thumb = el('img', { className: 'om-thumb', loading: 'lazy', alt: '', src: thumbUrl(folder + '/' + f.name, 96) });
+          button.append(thumb, el('span', { textContent: (kind === 'video' ? '\u25b6 ' : '') + label }));
+        } else button.textContent = (f.dir ? '📁 ' : '📄 ') + label;
+        card.append(button);
       }
     }
-    document.addEventListener('visibilitychange', draw);
+    async function load(f) {
+      card.replaceChildren(el('h3', { textContent: 'Reading ' + f.name + '\u2026' }));
+      try {
+        const files = [await read(folder + '/' + f.name, f.name)];
+        for (const side of companions(f, folder, list)) files.push(await read(side.path, side.name));
+        finish(files);
+      } catch (error) { card.replaceChildren(el('h3', { textContent: error.message }), row('Back', draw)); }
+    }
+    // Look at a picture or play a video before bringing it in.
+    function preview(f, kind) {
+      const path = folder + '/' + f.name;
+      const view = kind === 'video'
+        ? el('video', { className: 'om-preview', src: fileUrl(path), poster: thumbUrl(path, 960), controls: true, loop: true, muted: true, autoplay: true, playsInline: true })
+        : el('img', { className: 'om-preview', alt: f.name, src: thumbUrl(path, 1280) });
+      const info = el('p', { textContent: (f.size / 1048576).toFixed(1) + ' MB' });
+      if (kind === 'video') {
+        view.onloadedmetadata = () => { info.textContent += ' \u00b7 ' + view.videoWidth + '\u00d7' + view.videoHeight + ' \u00b7 ' + view.duration.toFixed(1) + ' s'; };
+        view.onerror = () => { info.textContent = 'This video cannot be played on this phone.'; };
+      }
+      card.replaceChildren(el('h3', { textContent: f.name }), view, info, row('\u2713 Import', () => load(f)), row('\u2190 Back', draw));
+    }
+    document.addEventListener('visibilitychange', redraw);
     draw();
   });
 }

@@ -6,6 +6,7 @@
 //               measured in 1/distance, which is what makes a flat 3D triangle correct under perspective.
 // Local frame = the image plane's own frame (x right, y up, z toward the viewer, plane centred at the origin).
 import { alphaOf, hasTransparency, depthFromImage, normalsFromDepth, decodeNormals, depthFromNormals, resizeRGBA, resizeField, clamp01, blur } from './maps.js';
+import { luminance, guidedFilter, addDetail, detailedMap } from './detail.js';
 import { contours, simplifyLoop, triangulate } from './triangulate.js';
 
 export const DEFAULTS = {
@@ -21,6 +22,9 @@ export const DEFAULTS = {
   alphaCut: 0.5,
   height: 1.8,           // plane height in scene units (Anora image planes are 1.8 high)
   cutout: true,          // mesh mode: separate a clearly nearer object from its background
+  detail: 0,             // 0..2: fine relief taken from the picture (mesh mode)
+  refine: true,          // snap AI depth to the edges in the picture
+  mapRes: 1024,          // long side of the normal and depth textures
   res: 0                 // working resolution (long side); 0 = automatic per mode
 };
 
@@ -90,6 +94,8 @@ export async function generate(input, hooks = {}) {
     depth = depthFromImage(rgba, w, h, o.relief >= 0 ? { relief: o.relief } : {});
     source = 'estimated from the picture';
   }
+  const lum = input.depth && o.refine || o.detail > 0 ? luminance(rgba, w, h) : null;
+  if (input.inverseDepth && o.refine) depth = guidedFilter(lum, depth, w, h, Math.max(2, Math.round(Math.max(w, h) / 100)));
   // a model from a picture: keep the object, drop the background, then use the full depth range on what is left
   if (o.mode === 'mesh' && o.cutout && input.depth && !hasTransparency(alpha)) {
     const fg = foreground(depth);
@@ -100,6 +106,8 @@ export async function generate(input, hooks = {}) {
       source += ', background removed';
     }
   }
+  // fine detail goes in after the background cut, so it cannot change the silhouette
+  if (o.mode === 'mesh' && o.detail > 0) depth = addDetail(depth, lum, w, h, o.detail);
   await yieldNow();
   // the value the triangulator must approximate, in working pixels
   const D = projectorDistance(o.height, o.fov), amount = o.thickness * o.height; // scene units
@@ -173,19 +181,20 @@ export async function generate(input, hooks = {}) {
   }
   // maps for optional textures (always produced; the UI decides whether to attach them)
   onProgress(0.9, 'Making maps');
-  const outDepth = depth;
-  const normals = normalsFromDepth(blur(outDepth, w, h, 1, 1), w, h, o.thickness);
-  const normalRGBA = new Uint8ClampedArray(w * h * 4);
-  for (let i = 0; i < w * h; i++) {
-    normalRGBA[i * 4] = (normals[i * 3] * 0.5 + 0.5) * 255; normalRGBA[i * 4 + 1] = (normals[i * 3 + 1] * 0.5 + 0.5) * 255;
-    normalRGBA[i * 4 + 2] = (normals[i * 3 + 2] * 0.5 + 0.5) * 255; normalRGBA[i * 4 + 3] = 255;
+  const mapScale = Math.min(1, Math.max(o.mapRes, Math.max(w, h)) / long);
+  const mw = Math.max(w, Math.round(input.w * mapScale)), mh = Math.max(h, Math.round(input.h * mapScale));
+  const outDepth = detailedMap(depth, w, h, resizeRGBA(input.rgba, input.w, input.h, mw, mh), mw, mh, o.mode === 'mesh' ? o.detail : 0);
+  const normals = normalsFromDepth(blur(outDepth, mw, mh, 1, 1), mw, mh, o.thickness);
+  const normalRGBA = new Uint8ClampedArray(mw * mh * 4), depthRGBA = new Uint8ClampedArray(mw * mh * 4);
+  for (let i = 0; i < mw * mh; i++) {
+    const g = clamp01(outDepth[i]) * 255;
+    for (let k = 0; k < 3; k++) { normalRGBA[i * 4 + k] = (normals[i * 3 + k] * 0.5 + 0.5) * 255; depthRGBA[i * 4 + k] = g; }
+    normalRGBA[i * 4 + 3] = depthRGBA[i * 4 + 3] = 255;
   }
-  const depthRGBA = new Uint8ClampedArray(w * h * 4);
-  for (let i = 0; i < w * h; i++) { const g = clamp01(outDepth[i]) * 255; depthRGBA[i * 4] = depthRGBA[i * 4 + 1] = depthRGBA[i * 4 + 2] = g; depthRGBA[i * 4 + 3] = 255; }
   onProgress(1, 'Done');
   return {
     positions, uvs, indices: Uint32Array.from(indices), params,
-    maps: { w, h, depthRGBA, normalRGBA },
+    maps: { w: mw, h: mh, depthRGBA, normalRGBA },
     stats: { vertices: verts, triangles: indices.length / 3, frontTriangles: frontTris.length, depthSource: source, transparent: hasTransparency(alpha), workingSize: [w, h] }
   };
 }
